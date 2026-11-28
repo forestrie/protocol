@@ -10,6 +10,7 @@ authorised.
 [label-registry.md](./label-registry.md),
 [ADR-0064](../adr/adr-0064-passkey-session-key-endorsement.md),
 [ADR-0065](../adr/adr-0065-endorsed-session-key-admission.md),
+[ADR-0071](../adr/adr-0071-session-key-endorsement-in-kcwt.md),
 [glossary.md](../glossary.md).
 
 ## Summary
@@ -44,8 +45,8 @@ re-root the log, or extend its authority.
 
 ## 2. Where the endorsement travels, and why it matters
 
-**The endorsement rides inside each entry, in the COSE unprotected header at
-`TBD2`.**
+**The endorsement rides inside each entry, in the COSE protected header at
+`kcwt` (label 13).**
 
 This is the design's load-bearing decision, and it is an **auditability**
 choice rather than a cryptographic one. The artifact was already cryptographically sound when it
@@ -53,31 +54,43 @@ lived in operator storage and a `/receipts` export, and still unusable by an
 independent verifier: the one link from the log's on-chain root to every entry's
 signer had to be requested from the operator.
 
-Carried in the entry, three things follow:
+Carried in the entry's protected header, three things follow:
 
-- **It is committed for free.** Admission content-hashes the *entire* statement
-  bytes, so the endorsement enters the log's commitment with the entry. No
-  extra artifact to register, order, or hold turns behind.
+- **It is committed.** The entry's signature covers the protected header, and
+  so does every statement digest a leaf commits — including the MMR receipts
+  profile's, which hashes the statement with its unprotected header emptied,
+  as RFC 9943 §6.3 requires. No extra artifact to register, order, or hold
+  turns behind.
 - **It cannot go missing.** The artifact the user signs and retains *is* the
   registered artifact. Nothing on the proof path depends on fetching bytes back
   from a service.
-- **Tampering is closed both ways.** Editing the endorsement changes the
-  content hash, so inclusion fails. Substituting a different valid endorsement
-  changes the session key, so the entry's signature fails.
+- **Tampering is closed both ways.** Editing the endorsement breaks the entry's
+  signature and changes the statement digest, so inclusion fails. Substituting
+  a different valid endorsement changes the session key, so the entry's
+  signature fails.
 
-The cost is roughly 350 bytes per entry. The Merkle structure is unaffected —
+The unprotected header would not do. It is emptied before a statement enters
+the log, so an endorsement carried there is authenticated by its own signature
+but committed by nothing. That is why
+[ADR-0071](../adr/adr-0071-session-key-endorsement-in-kcwt.md) moved it from
+the unprotected label `-65801`, where
+[ADR-0065](../adr/adr-0065-endorsed-session-key-admission.md) first put it.
+
+The cost is about 445 bytes per entry. The Merkle structure is unaffected —
 it holds hashes.
 
 ## 3. The endorsement artifact
 
-An untagged COSE Sign1, embedded in the entry as a byte string.
+A CBOR Web Token (RFC 8392): an untagged COSE Sign1 whose payload is a CWT
+claims set, carried as a COSE message — not a byte string — at `kcwt`
+(RFC 9528 §3.5.3.1). This is version 3.
 
 ```cddl
 endorsement = COSE_Sign1<
   protected: {
     1: -65800,                ; ALG_ES256_WEBAUTHN
-    3: tstr,                  ; content type, v2 identifier (below)
-    4: bstr .size 32          ; kid = the passkey root's x coordinate
+    4: bstr .size 32,         ; kid = the passkey root's x coordinate
+    16: tstr                  ; typ, the v3 identifier (below)
   },
   unprotected: {
     -65800: [authenticatorData: bstr, clientDataJSON: bstr]
@@ -85,46 +98,63 @@ endorsement = COSE_Sign1<
                               ; number is the algorithm's, reused (see the
                               ; label registry, section 4)
   },
-  payload: {
-    "sessionKey": bstr .size 64,   ; session public key x‖y
-    "notBefore":  uint,            ; unix milliseconds, inclusive
-    "notAfter":   uint             ; unix milliseconds, inclusive
+  payload: bstr .cbor {
+    4: uint,                  ; exp: NumericDate seconds, exclusive
+    5: uint,                  ; nbf: NumericDate seconds, inclusive
+    8: {                      ; cnf (RFC 8747)
+      1: {                    ; COSE_Key: the session public key
+        1: 2,                 ; kty: EC2
+        -1: 1,                ; crv: P-256
+        -2: bstr .size 32,    ; x
+        -3: bstr .size 32     ; y
+      }
+    }
   }
 >
 ```
 
-- **Content type is in the *protected* header**, so the artifact's type is
-  signed. The v2 identifier is
-  `application/vnd.forestrie.session-key-endorsement.v2+cbor`.
-- **v1 is rejected, not grandfathered.** The v1 identifier
-  (`…session-key-endorsement+cbor`, payload without a window) fails
-  verification outright.
-- **Payload keys are exactly those three text strings.** Any other key count is
-  a decode failure — the shape is checked, not merely read.
+- **The type is in the *protected* header**, so it is signed. It is `typ`
+  (label 16, RFC 9596), which names the type of the complete COSE object:
+  `application/vnd.forestrie.session-key-endorsement.v3+cwt`. `+cwt` is the
+  registered structured suffix for CWTs.
+- **Earlier versions are rejected, not grandfathered.** A v2 token
+  (content type `…session-key-endorsement.v2+cbor`, text-keyed payload in
+  milliseconds) and a v1 token (`…session-key-endorsement+cbor`, no window)
+  fail verification outright.
+- **The claims are exactly `exp`, `nbf` and `cnf`**, and the COSE_Key holds
+  exactly the four labels shown, in deterministic CBOR. Any other claim or
+  key label is a decode failure — the shape is checked, not merely read.
+- **There is no `iss`.** The issuer is the key named by `kid`; the trust
+  anchor is the grant's `grantData`, not a name.
 - `signature` is the raw 64-byte P1363 `r ‖ s`, low-s normalised.
 - The envelope, challenge binding and `webauthn.get` check are exactly as in
   [the delegation document](./delegation-and-webauthn-envelopes.md) §1; this
-  artifact reuses that machinery unchanged.
+  artifact reuses that machinery unchanged. The envelope stays in the token's
+  own unprotected header, because the passkey signs over the token's
+  protected header; the entry's protected header commits it with the rest of
+  the token.
 
-### 3.1 Why the payload is typed rather than bare
+### 3.1 Why the token is typed rather than bare
 
-A bare 64-byte payload under a generic WebAuthn envelope would be confusable
-with any future artifact that signs 64 bytes. The explicit content type in the
+A bare key confirmation under a generic WebAuthn envelope would be confusable
+with any future artifact that confirms a key. The explicit `typ` in the
 protected header is the domain separation.
 
 ### 3.2 The validity window
 
-`notBefore` and `notAfter` are **unix milliseconds**, and both bounds are
-**inclusive**. The domain is deliberate: it is the time component of the log's
-own idtimestamp, which every entry has and which the leaf hash binds — so the
-window is checkable offline from public artifacts, with no clock and no
-service call.
+`nbf` and `exp` are CWT NumericDates: **whole seconds** since the Unix epoch,
+as unsigned integers. A floating-point or tagged date is a decode failure.
+`nbf` is **inclusive** and `exp` **exclusive**, as CWT defines them. The
+check is made in the idtimestamp's time domain, milliseconds, which every
+entry has and which the leaf hash binds — so the window is checkable offline
+from public artifacts, with no clock and no service call.
 
 An entry is inside the window iff
-`notBefore <= leafIdtimestampMs <= notAfter`.
+`nbf × 1000 <= leafIdtimestampMs < exp × 1000`.
 
-Malformed windows are rejected: `notAfter <= notBefore`, or a `notBefore`
-further in the future than the verifier's skew tolerance.
+Malformed windows are rejected: `exp <= nbf`, or an `nbf` further in the
+future than the verifier's skew tolerance. Whole seconds lose nothing: windows
+are days long, and the skew and backdate tolerances are minutes.
 
 **Window length is the client's choice**, defaulting to seven days. This is
 safe to leave to the client because it bounds only the client's own session
@@ -143,29 +173,34 @@ endorsed-leaf = COSE_Sign1<
   protected: {
     1: -7,                    ; ES256 — the unchanged per-turn profile
     3: tstr,                  ; content type, unchanged
-    4: bstr .size 32          ; kid = the SESSION key's x coordinate
+    4: bstr .size 32,         ; kid = the SESSION key's x coordinate
+    13: endorsement,          ; kcwt: the section 3 token, as a COSE message
+    * label => any            ; what the entry's type defines, e.g. 15
   },
-  unprotected: {
-    -65801: bstr              ; TBD2, the endorsement above, as COSE Sign1 bytes
-  },
+  unprotected: {},            ; empty
   payload: bstr               ; unchanged
 >
 ```
 
 The **entry's signature profile is untouched** — it is the same plain-ES256
-entry it always was. Only the bytes grew, and only in the unprotected header.
+entry it always was. Only its protected header grew.
 
-The endorsement is **not** covered by the entry's signature, and does not need
-to be: it is self-authenticating under the passkey root, and it is covered by
-the entry's content hash.
+The endorsement is covered by the entry's signature and by every statement
+digest over the protected header. It is also self-authenticating under the
+passkey root, so a verifier checks it under the root first (§5.2).
+
+**The endorsement must not appear anywhere else.** `kcwt` in the unprotected
+header, or the retired label `-65801` in either header, is a refusal (§5.3).
+An endorsed entry's unprotected header is empty.
 
 **The browser attaches the endorsement before signing**, and the Durable Object
 forwards the client's bytes untouched — it performs no decoration. This matters
 for the audit story: there is exactly one byte sequence, produced by the user,
 and it is the one that gets committed.
 
-`TBD1` must never appear on an entry. A WebAuthn envelope on a plain-ES256
-entry is a fail-closed rejection, never an endorsement.
+`TBD1` must never appear in an entry's own headers; it belongs only inside the
+endorsement token at `kcwt`. A WebAuthn envelope in a plain-ES256 entry's own
+headers is a fail-closed rejection, never an endorsement.
 
 ## 5. Admission — the normative rules
 
@@ -183,8 +218,8 @@ one** source:
 
 | Condition | Binding | Verification key |
 |---|---|---|
-| No `-65801` entry | The binding derived from `grantData` by root algorithm ([log-authority-and-grants.md](./log-authority-and-grants.md) §2.2) | The key imported from `grantData` |
-| `-65801` present | The endorsed `sessionKey`'s x coordinate | The endorsed session key |
+| No endorsement at protected `kcwt` | The binding derived from `grantData` by root algorithm ([log-authority-and-grants.md](./log-authority-and-grants.md) §2.2) | The key imported from `grantData` |
+| Endorsement at protected `kcwt` | The x coordinate of the endorsement's `cnf` key | The `cnf` key, `x‖y` |
 
 When an endorsement is present the **custodian 16-byte branch is not
 consulted**.
@@ -198,8 +233,8 @@ consulted**.
    `GF_REQUIRES_USER_VERIFICATION`. User presence is always required.
 3. The window is checked against the service clock, with a small
    forward-tolerance for skew.
-4. The binding becomes the endorsed session key's x; the entry's signature is
-   verified under the endorsed session key.
+4. The binding becomes the `cnf` key's x; the entry's signature is verified
+   under the `cnf` key.
 
 ### 5.3 Fail-closed, with distinct reasons
 
@@ -210,7 +245,7 @@ endorsement and be admitted under the `grantData` binding instead.
 | Reason | Fires when |
 |---|---|
 | `signer_mismatch` | `kid` does not equal the resolved binding. Reserved for exactly that |
-| `endorsement_invalid` | Malformed, wrong algorithm, wrong content type, or v1 |
+| `endorsement_invalid` | Malformed, wrong algorithm, wrong `typ`, v2 or v1; or an endorsement anywhere but protected `kcwt` — `kcwt` unprotected, or `-65801` in either header |
 | `endorsement_root_mismatch` | Verifies as an artifact, but not under this grant's `grantData` |
 | `endorsement_uv_required` | The grant requires user verification; the assertion lacks the flag |
 | `endorsement_expired` | Outside the window, in either direction, or a malformed window |
@@ -221,8 +256,8 @@ endorsement and be admitted under the `grantData` binding instead.
 > observation* — there is no second anchor to test against that would separate
 > them. Reporting them as distinct reasons would promise a distinction the
 > verifier cannot make. `endorsement_invalid` therefore covers only failures
-> decidable *before* signature verification: shape, algorithm, content type,
-> version. (ADR-0065 §4 originally listed bad signatures under
+> decidable *before* signature verification: shape, algorithm, type, version,
+> placement. (ADR-0065 §4 originally listed bad signatures under
 > `endorsement_invalid`; it was amended on 2026-08-30 to match.)
 
 > **Implementation note — one reason is unreachable at admission.** A separate
@@ -253,9 +288,9 @@ Four stages, in order:
 
 | Stage | Checks |
 |---|---|
-| `endorsement` | The §3 artifact verifies under the root; user verification per policy |
-| `leaf` | `kid` equals the endorsed session key's x; the entry's signature verifies under it |
-| `window` | The receipted idtimestamp falls within `[notBefore, notAfter]` — **no skew tolerance** |
+| `endorsement` | The §3 token, read from the entry's protected `kcwt`, verifies under the root; user verification per policy |
+| `leaf` | `kid` equals the `cnf` key's x; the entry's signature verifies under the `cnf` key |
+| `window` | The receipted idtimestamp, in milliseconds, falls within `[nbf × 1000, exp × 1000)` — **no skew tolerance** |
 | `receipt` | The entry's bytes hash to the receipted index; inclusion verifies |
 
 Inputs are the log root key as raw `x‖y` (the `grantData`, which the contract
@@ -356,3 +391,5 @@ user-verification policy is recorded in
   split and the original artifact.
 - [ADR-0065](../adr/adr-0065-endorsed-session-key-admission.md) — payload v2,
   the window, and the admission rules.
+- [ADR-0071](../adr/adr-0071-session-key-endorsement-in-kcwt.md) — the
+  protected-header placement at `kcwt`, and the v3 token.

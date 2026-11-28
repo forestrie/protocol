@@ -10,4 +10,5 @@
 | [adr-0068-checkpoint-envelope-canonicalisation-exception](adr-0068-checkpoint-envelope-canonicalisation-exception.md) | The checkpoint envelope keeps length-first canonical key order | accepted |
 | [adr-0069-grant-flag-bit-35-child-payment-required](adr-0069-grant-flag-bit-35-child-payment-required.md) | Grant flag bit 35 is the operator's child-payment-required policy | accepted |
 | [adr-0070-sec-log-authority-anchored-before-use](adr-0070-sec-log-authority-anchored-before-use.md) | A log's authority is used only once it is anchored on chain | accepted |
+| [adr-0071-session-key-endorsement-in-kcwt](adr-0071-session-key-endorsement-in-kcwt.md) | The session-key endorsement rides in the protected header, as a kcwt CWT | ready |
 <!-- dox:index:end -->

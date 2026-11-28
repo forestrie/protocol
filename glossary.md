@@ -401,17 +401,19 @@ the session key **is** the root (the software root) and no endorsement exists.
 _Avoid_: calling it the user root under passkey custody — that is the passkey.
 
 **Session-key endorsement**:
-A COSE Sign1 signed by the passkey root over `{sessionKey, notBefore,
-notAfter}`, carried in the unprotected header of **every** user-log entry. It
-is the single artifact linking the log's root to each entry's signer, and it
-rides inside the entry so that it is committed by the entry's content hash
-rather than held as operator state.
-_Avoid_: treating it as recoverable from an operator export.
+A CWT signed by the passkey root whose `cnf` claim names the session key and
+whose `nbf` and `exp` claims bound its use, carried at `kcwt` (label 13) in the
+protected header of **every** user-log entry. It is the single artifact linking
+the log's root to each entry's signer, and it rides inside the entry's signed
+header so that the entry's signature and the leaf's statement digest commit it,
+rather than operator state holding it.
+_Avoid_: treating it as recoverable from an operator export, or putting it in
+the unprotected header, which a leaf does not commit.
 
 **Endorsement validity window**:
-The `notBefore`/`notAfter` pair in an endorsement payload, in **unix
-milliseconds, inclusive**, checked against the entry's idtimestamp offline
-and against wall clock (with skew tolerance) at admission. Bounds the life of a
+The `nbf`/`exp` pair in an endorsement, in **whole seconds, `nbf` inclusive
+and `exp` exclusive**, checked against the entry's idtimestamp (milliseconds)
+offline and against wall clock (with skew tolerance) at admission. Bounds the life of a
 superseded session key with no revocation list and no per-log state. Default
 seven days, client-chosen.
 _Avoid_: comparing it to a signature timestamp — the idtimestamp domain is the

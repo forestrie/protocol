@@ -3,7 +3,7 @@ id: arc-0019-grant-verification-model
 title: "Grant verification (receipt-based inclusion, grant-statement signature, and signer binding)"
 status: accepted
 created: 2026-03-19
-updated: 2026-08-09
+updated: 2026-11-29
 ---
 
 # ARC-0019: Grant verification (receipt-based inclusion, grant-statement signature, and signer binding)
@@ -284,6 +284,14 @@ When **L** is **uninitialised**, **$\mathcal{K}(L)$** is the **Custodian** / pla
 ---
 
 ## 5. Receipt-based inclusion verification
+
+> **Superseded in part by [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md)
+> (2026-11-29).** Under MMR profile -01 the idtimestamp is no longer carried at
+> `-65537` (§5.1) but in the inclusion proof's ts-leaf-data; the proof is a
+> byte-string-wrapped array with a detached payload (§5.2); and the grant leaf
+> is `SHA-256(0x00 ‖ be8(mmrIndex + 1) ‖ SHA-256(0x01 ‖ idtimestamp) ‖ inner)`
+> (§5.3). See ADR-0072 D1, D3, D5 and D10. The verification structure of §5.4
+> stands with that leaf.
 
 This section realises the **receipt** side of §0: we treat the supplied artifact as carrying a checkpoint-style **$C_j$** (root + proof) and verify that the grant’s leaf is consistent with that MMR view.
 

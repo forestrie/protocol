@@ -1,9 +1,9 @@
 ---
 id: platform
 title: Platform invariants
-version: 1.1.0
+version: 2.0.0
 created: 2026-09-12
-amended: 2026-11-27
+amended: 2026-11-29
 ---
 
 # Platform invariants
@@ -189,19 +189,18 @@ silently — a stale proof, or a cached 404 that blocks a later write.
 [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md) §6.
 **Enforced-by:** test:arbor/services/pkgs/s3storage/merklelog/cachecontrol_test.go, test:canopy/packages/apps/canopy-api/test/cache-policy.test.ts
 
-### P16 — Conformant COSE/CBOR everywhere, with one named exception
-Every format is strict SCITT/COSE with RFC 8949 §4.2 core deterministic
-encoding, on encode **and** on decode. The one exception is the **checkpoint
-envelope**, whose protected header uses length-first canonical map key order
-(shorter key encodings first, then bytewise); the two orders agree only while
-every map label is a single byte, and the checkpoint header carries `395` and
-`-65933`. A verifier of checkpoints MUST require that order for the header, as
-ADR-0066 D9 states, and MUST NOT re-encode a checkpoint expecting byte
-identity with a bytewise-order encoder. **Why:** on-chain verifiability and
-interop depend on exact bytes; a lax or tag-mangling codec produces receipts
-the contract rejects, and changing the header order would change every
-checkpoint the sealer emits.
-[ADR-0068](../adr/adr-0068-checkpoint-envelope-canonicalisation-exception.md)
+### P16 — Conformant COSE/CBOR everywhere
+Every format Forestrie defines or emits is strict SCITT/COSE with RFC 8949
+§4.2.1 core deterministic encoding (map keys in bytewise order), on encode
+**and** on decode, with no exception. A Signed Statement a client submits is
+held to a strict COSE envelope and hashed as submitted (ADR-0072 D2). A
+verifier skips a protected-header label it does not read whatever its type,
+after applying the same deterministic checks at every depth, and honours
+`crit` (ADR-0072 D6). **Why:** on-chain verifiability and interop depend on
+exact bytes; verifiers that disagree about one encoding let the contract
+anchor a checkpoint that a replica cannot re-verify, and a lax or
+tag-mangling codec produces receipts the contract rejects.
+[ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D2 and D6
 · [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md) D9
 · [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md) §1.3.
 **Enforced-by:** test:univocity/test/cosecbor/cosecbor.t.sol, test:canopy/packages/shared/encoding/src/protected-header-conformance.test.ts, review

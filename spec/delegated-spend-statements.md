@@ -113,6 +113,8 @@ spend-statement-protected = {
   1 => int,              ; alg: -7 (ES256) or -65799 (KS256)
   3 => tstr,             ; content type, one per statement type (below)
   4 => bstr,             ; kid of the statement-signing key
+  ? 13 => any,           ; kcwt: the session-key endorsement, where the
+                         ; log's signer rules require it
   15 => {                ; CWT claims (RFC 9597)
     1 => tstr,           ; iss: the signer, as the registration service names it
     2 => tstr,           ; sub: lowercase hex of the delegation hash the statement is about
@@ -127,11 +129,12 @@ spend-statement-protected = {
 | Spend | `application/univocity.erc7710-spend+cbor` | The spender, the delegator of the payment leaf, in its own log |
 
 `sub` names the hop for a delegation or revocation statement and the
-payment leaf for a spend statement. The unprotected header is empty,
-except that a log whose signer rules require the session endorsement
+payment leaf for a spend statement. The unprotected header is empty. A
+log whose signer rules require the session endorsement
 ([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
-§4, §5.1) carries it, and only it, at `-65801`. The §8.1 tag scan covers
-the endorsement's bytes like any other.
+§4, §5.1) carries it in the protected header at `kcwt` (`13`), as the
+CDDL above shows. The §8.1 tag scan covers the endorsement's bytes like
+any other.
 
 The payload of every statement type is a map in one key space: a key means
 the same thing in every type that uses it.
@@ -476,8 +479,8 @@ do not define.
 
 The vectors include a statement for a long head, an undefined payload key,
 a purpose kind that is not an unsigned integer, a delegation purpose without
-a description (§4, §7) and an unprotected label other than the endorsement's
-(§3) (`decode_negatives`); none may decode. A decoder accepts any unsigned
+a description (§4, §7) and a label in the unprotected header (§3)
+(`decode_negatives`); none may decode. A decoder accepts any unsigned
 purpose kind, because the kinds are an open registry (§7); the vectors
 include a spend of kind 5 (`decode_accepts`), which must decode.
 

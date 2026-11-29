@@ -251,8 +251,9 @@ that a conforming decoder refuses: a head longer than it needs
 (`payload-key-not-defined`), a purpose kind that is text, not an unsigned integer
 (`purpose-kind-text`), a
 delegation purpose without a description
-(`delegation-purpose-without-description`) and an unprotected label other
-than the session endorsement's (`unprotected-label-not-the-endorsement`).
+(`delegation-purpose-without-description`) and a label in the unprotected
+header, which must be empty (`unprotected-label-not-the-endorsement`; the
+name predates the endorsement's move to the protected header).
 The check fails if any of them decodes.
 
 **`decode_accepts`.** Each entry is a signed statement that a conforming

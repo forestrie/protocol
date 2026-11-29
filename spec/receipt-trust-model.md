@@ -195,9 +195,9 @@ to leaf is:
 
 ```
 log root key, on-chain   (= grantData, committed in the parent authority log)
-  → endorsement (inside the leaf bytes): verify under the root,
-    user verification per the grant's policy flag, validity window from
-    the payload
+  → endorsement (in the leaf's protected header, at kcwt): verify under
+    the root, user verification per the grant's policy flag, validity
+    window from its nbf and exp claims
     → session public key
       → leaf: kid == session key, signature under the session key
         → receipt: leaf bytes hash to the receipted index (inclusion),
@@ -205,11 +205,12 @@ log root key, on-chain   (= grantData, committed in the parent authority log)
 ```
 
 **The endorsement travels inside the leaf it authorises**, in the leaf's
-unprotected header, so it is committed by the leaf's own content hash. That is
-an auditability choice rather than a cryptographic one: it keeps the single
-artifact linking the log's on-chain root to every entry's signer out of operator
-storage, where an independent verifier would have to ask for it. Tampering is
-closed in both directions — editing the endorsement changes the content hash, so
+protected header, so the leaf's signature covers it and the leaf's statement
+digest commits it. That is an auditability choice rather than a cryptographic
+one: it keeps the single artifact linking the log's on-chain root to every
+entry's signer out of operator storage, where an independent verifier would
+have to ask for it. Tampering is closed in both directions — editing the
+endorsement breaks the leaf signature and changes the statement digest, so
 inclusion fails; substituting a different valid endorsement changes the session
 key, so the leaf signature fails. The reasoning, and the alternatives it was
 chosen over, are in
@@ -350,7 +351,7 @@ freshened receipt, leaf@1 @ size 7
 │
 └─ the leaf bytes themselves (unchanged by freshen)
      ATTRIBUTION (4): kid + signature, and for a passkey-rooted log the
-                      endorsement carried in the leaf's own unprotected header
+                      endorsement carried in the leaf's own protected header
 ```
 
 Freshen does not touch the leaf bytes, so **question 4 is unaffected by

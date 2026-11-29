@@ -46,7 +46,9 @@ where a reviewer checks the value.
 | `1` | `alg` | `alg` | Protected | Algorithm | RFC 9052 |
 | `3` | `cty` | `content type` | Protected | Content type | RFC 9052 |
 | `4` | `kid` | `kid` | Protected | Key id | RFC 9052 |
+| `13` | `kcwt` | `kcwt` | Protected | A CWT whose `cnf` claim holds a COSE_Key, carried as a COSE message. On every endorsed entry it carries the session-key endorsement ([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md) §3, §4; [ADR-0071](../adr/adr-0071-session-key-endorsement-in-kcwt.md)). Never in the unprotected header | RFC 9528 |
 | `15` | CWT claims | `CWT claims` | Protected | CWT claims set, on a signed statement | RFC 9597 |
+| `16` | `typ` | `type` | Protected | Type of the complete COSE object. On the session-key endorsement it is `application/vnd.forestrie.session-key-endorsement.v3+cwt` | RFC 9596 |
 | `395` | `vds` | `verifiable data structure` | Protected | Verifiable data structure. Value `3` denotes the MMR profile: **requested by the MMR profile draft (its `TBD_1`), not registered** — IANA's registry holds only `1` (`RFC9162_SHA256`). Every checkpoint and peak receipt carries `395: 3`; an inclusion receipt minted from a peak receipt need not, and no receipt vector in this repository carries it. A verifier must not present it as registry fact | RFC 9942 |
 | `396` | `vdp` | `verifiable proofs` | Unprotected | Verifiable proofs map. Key `-1` holds the array of inclusion proofs a receipt carries (`{1: mmrIndex, 2: path}` each; the first element is read). Key `-2` holds the consistency proof a checkpoint carries, as a byte string wrapping `[tree-size-1, tree-size-2, paths, right-peaks]` | RFC 9942 |
 
@@ -62,7 +64,7 @@ codepoint TBD)`.
 | `-65537` | idtimestamp | `idtimestamp` | — | Unprotected | The assigned idtimestamp, an 8-byte big-endian byte string, on a sealed grant's transparent statement | canopy `packages/libs/receipt-verify/src/forest-genesis-labels.ts` (`HEADER_IDTIMESTAMP`); arbor `services/univocity/src/grant.go` |
 | `-65538` | embedded grant | `forestrie grant v0` | — | Unprotected | The full inner grant bytes (keys 1–6), on a sealed grant's transparent statement | canopy `packages/libs/receipt-verify/src/forest-genesis-labels.ts` (`HEADER_FORESTRIE_GRANT_V0`); arbor `services/univocity/src/grant.go` |
 | `-65800` | **`TBD1`** — WebAuthn assertion envelope | `WebAuthn assertion envelope` | — | Unprotected | `[authenticatorData, clientDataJSON]`. **Reuses the algorithm's number — see §4** | canopy `packages/shared/encoding/src/verify-cose-sign1.ts` (`WEBAUTHN_ENVELOPE_LABEL`); arbor `services/pkgs/delegationcert/build_certificate.go` (`CoseHeaderWebAuthnEnvelope`) |
-| `-65801` | **`TBD2`** — session-key endorsement | `session key endorsement` | — | Unprotected | The endorsement COSE Sign1, embedded as a byte string, on every endorsed entry | canopy `packages/shared/encoding/src/verify-cose-sign1.ts` (`COSE_LABEL_SESSION_KEY_ENDORSEMENT`) |
+| `-65801` | ~~`TBD2`~~ — session-key endorsement | `session key endorsement (retired)` | — | — | **Retired by [ADR-0071](../adr/adr-0071-session-key-endorsement-in-kcwt.md).** It carried the v2 endorsement in the unprotected header, where the statement digest a leaf commits does not reach. The endorsement now rides at `kcwt` (13) in the protected header. An entry carrying `-65801` in either header is refused. Not to be reassigned | canopy `packages/shared/encoding/src/verify-cose-sign1.ts` (`COSE_LABEL_SESSION_KEY_ENDORSEMENT`), until the cutover |
 | `-65931` | `SealPeakReceiptsLabel` | `pre-signed peak receipts` | `-65535 - 396` | Unprotected | Pre-signed per-peak inclusion receipts on a checkpoint: an array of byte strings, one tagged COSE Sign1 per peak | go-merklelog `massifs/checkpointreceipt.go`; canopy `packages/shared/encoding/src/cose-labels.ts` (`COSE_LABEL_PEAK_RECEIPTS`) |
 | `-65932` | ~~`tree-size-1`~~ | — | `-65535 - 397` | — | **Withdrawn before any deployment used it.** `tree-size-1` is unsigned prover context in the consistency proof ([ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md), amendment 1). Not to be reassigned | — |
 | `-65933` | `tree-size-2` (the MMR profile draft's `TBD_2`) | `tree-size-2` | `-65535 - 398` | **Protected** | The signed size a checkpoint's consistency is proven **to**: the size whose accumulator is the detached payload and the size the contract anchors. CBOR unsigned integer (major type 0). MUST be present on a checkpoint, and MUST equal the last consistency proof's `tree-size-2` ([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §1.3). Interim private-use value pending IANA assignment through the profile draft — [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md) | univocity `src/cosecbor/constants.sol` (`LABEL_TREE_SIZE_2`); go-merklelog `massifs/checkpointreceipt.go` (`CheckpointLabelTreeSize2`); canopy `packages/shared/encoding/src/cose-labels.ts` (`COSE_LABEL_TREE_SIZE_2`) |
@@ -84,8 +86,8 @@ parameter already share `-65800` there (§4).
 
 `tree-size-2` is the **only protected-header label in the private-use
 space**. The profile draft names it `TBD_2` (its `TBD_1` is `vds`); those
-names are the draft's, and are unrelated to this registry's `TBD1`/`TBD2`,
-which are unprotected envelope labels. The protected header it sits in MUST
+names are the draft's, and are unrelated to this registry's `TBD1` (the
+unprotected WebAuthn envelope) and the retired `TBD2`. The protected header it sits in MUST
 be deterministic CBOR, and a label a verifier does not read may carry only
 the value types [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md)
 D9 lists; [checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §1.3
@@ -132,9 +134,11 @@ and must not be used without a decision.
 
 ### 3.3 Session-key endorsement payload
 
-The three text-string keys:
+A CWT claims set with exactly three registered claims — `exp` (`4`) and
+`nbf` (`5`) from RFC 8392, and `cnf` (`8`) from RFC 8747 — whose `cnf` holds
+a COSE_Key (`1`) with labels `1`, `-1`, `-2` and `-3` only:
 [leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
-§3.
+§3. The v2 payload's three text-string keys are retired with `-65801`.
 
 ### 3.4 Delegated-spend statement payloads
 
@@ -160,13 +164,12 @@ It is still a bug, and this registry is where the cost shows:
   algorithm constant, so the two cannot diverge even when they should.
 - The envelope's legality is conditional on the algorithm, which makes the
   "is this label allowed here?" question answerable only with context.
-- Every definition of the endorsement label has to carry a "this is **not** the
-  envelope" disclaimer to stop implementers conflating them.
 
 **`TBD1` is the envelope**; the algorithm keeps `-65800`. Until `TBD1` is
-assigned, code shipping against Forestrie must use `-65800` for both. `TBD2`
-(the endorsement) is a separate, single-purpose label with no collision — it is
-given a TBD name for consistency, not because anything is wrong with it.
+assigned, code shipping against Forestrie must use `-65800` for both. The
+endorsement no longer has a private label beside it: `TBD2` (`-65801`) is
+retired, and the endorsement rides at the registered `kcwt` (§2.1), with the
+envelope inside it.
 
 ## 5. Grant flag bands
 
@@ -226,7 +229,9 @@ summary, not registry facts.
 - [delegation-and-webauthn-envelopes.md](./delegation-and-webauthn-envelopes.md)
   — what `ALG_ES256_WEBAUTHN` and `TBD1` are for, and the fail-closed rules.
 - [leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
-  — `TBD2` and the endorsement payload.
+  — the endorsement token and its placement at `kcwt`.
+- [ADR-0071](../adr/adr-0071-session-key-endorsement-in-kcwt.md) — why the
+  endorsement moved from `-65801` to `kcwt`.
 - [log-authority-and-grants.md](./log-authority-and-grants.md) — the grant
   wire format and what the flags mean.
 - [checkpoints-and-receipts.md](./checkpoints-and-receipts.md) — the checkpoint

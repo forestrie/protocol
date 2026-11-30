@@ -390,10 +390,15 @@ def fixture():
     grant_sig = OWNER.sign(cv.sig_structure(grant_protected, grant_inner))
     grant_receipt = bytes.fromhex(mint(0))
 
-    def grant_artifact(receipts):
-        unprotected = {-65538: cv.encode_grant_payload(dict(GRANT, idtimestamp_hex=by_index[0]["idtimestamp_hex"])),
+    def grant_artifact(receipts, grant=GRANT, payload=grant_inner, owner_sig=None):
+        unprotected = {-65538: cv.encode_grant_payload(dict(grant, idtimestamp_hex=by_index[0]["idtimestamp_hex"])),
                        394: receipts}
-        return TAG18 + b"\x84" + enc(grant_protected) + enc(unprotected) + enc(grant_inner) + enc(grant_sig)
+        return (TAG18 + b"\x84" + enc(grant_protected) + enc(unprotected) + enc(payload)
+                + enc(owner_sig or grant_sig))
+
+    # The grant fields sit in the unprotected header, which nothing signs: they must hash to the signed payload.
+    substituted = dict(GRANT, max_height=1001)
+    wrong_payload = hashlib.sha256(b"not the inner hash of the grant fields").digest()
 
     transparent_statements = [
         ("accept/statement-one-receipt", "statement", transparent([s3_receipt]),
@@ -410,6 +415,21 @@ def fixture():
          "entry-digest is the inner hash (D3)"),
         ("reject/grant-two-receipts", "grant", grant_artifact([grant_receipt, foreign]), reject("receipt_count"),
          "a Forestrie-Grant carrying a second receipt: a Forestrie-Grant carries exactly one (D5)"),
+        ("reject/grant-fields-substituted", "grant", grant_artifact([grant_receipt], grant=substituted),
+         reject("grant_payload_mismatch"),
+         "the -65538 fields changed (max_height 1001), the payload, owner signature and receipt as they were: the "
+         "fields do not hash to the signed payload, so a verifier that takes the entry-digest from the payload "
+         "would accept grant fields the owner never signed"),
+        ("reject/grant-payload-not-inner-hash", "grant",
+         grant_artifact([grant_receipt], payload=wrong_payload,
+                        owner_sig=OWNER.sign(cv.sig_structure(grant_protected, wrong_payload))),
+         reject("grant_payload_mismatch"),
+         "a payload that is not the inner hash of the -65538 fields, validly signed by the owner: a verifier "
+         "that recomputes the digest from the fields and never compares the payload would accept it"),
+        ("reject/grant-owner-signature", "grant",
+         grant_artifact([grant_receipt], owner_sig=OWNER.sign(cv.sig_structure(grant_protected, wrong_payload))),
+         reject("signature_invalid"),
+         "the fields hash to the payload, but the owner's signature is over another payload"),
     ]
 
     return {

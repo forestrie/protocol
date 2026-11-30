@@ -144,8 +144,9 @@ error type.
 | `incomplete_tree_size` | `inclusion_paths` | the tree size is not a complete MMR size (D10.6) |
 | `vds_unsupported` | `inclusion_receipts` | `vds` absent, or not 3 (D7) |
 | `receipt_malformed` | `inclusion_receipts` | an attached payload (D10.2), more than one inclusion proof (D10.3), the -00 `{1, 2}` map form (D10.1), or a path element that is not 32 bytes |
-| `signature_invalid` | `inclusion_receipts` | the signature does not verify over the peak the proof and the entry imply, as with tampered ts-leaf-data or another entry |
+| `signature_invalid` | `inclusion_receipts`, `transparent_statements` | the signature does not verify over the peak the proof and the entry imply, as with tampered ts-leaf-data or another entry; or a Forestrie-Grant's owner signature does not verify over its payload |
 | `receipt_count` | `transparent_statements` | a Forestrie-Grant that does not carry exactly one receipt (D5) |
+| `grant_payload_mismatch` | `transparent_statements` | a Forestrie-Grant whose `-65538` fields do not hash to its signed payload; the fields sit in the unsigned header and carry log authority, so a verifier recomputes the inner hash from them (D3) |
 
 Under D2, an untagged statement and its tagged form give one entry-digest,
 and so do statements that differ only in their unprotected header, which

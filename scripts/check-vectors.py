@@ -2218,7 +2218,8 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
     """D5: receipts ride at 394 as an array. A Forestrie-Grant carries exactly one; for any other
     transparent statement the verifier picks out the receipt its trusted sealer key id names. The
     entry-digest comes from the artifact: D2's data-hash, which replaces the unprotected header,
-    for a statement; the inner hash of the grant at -65538 for a grant (D3)."""
+    for a statement; the inner hash of the grant at -65538 for a grant (D3), which must equal the
+    payload the grant owner signed."""
     sealer, kid = es256_key(keys["sealer"]), bytes.fromhex(keys["sealer"]["kid_hex"])
     try:
         data = bytes.fromhex(row["transparent_statement_hex"])
@@ -2234,6 +2235,14 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
             entry_digest = hashlib.sha256(
                 bytes(grant[1]) + pad_grant32(bytes(grant[3])) + u64_be(grant[4]) + u64_be(grant[5])
                 + bytes(grant[2]) + bytes(grant[6])).digest()
+            # The fields sit in the unsigned header: they must hash to the payload the owner signed.
+            payload = envelope["payload"][len(envelope["payload"]) - _bstr_len(envelope["payload"]):]
+            if payload != entry_digest:
+                raise Refused("grant_payload_mismatch", "the -65538 fields do not hash to the signed payload")
+            protected = envelope["protected"][len(envelope["protected"]) - _bstr_len(envelope["protected"]):]
+            signature = envelope["signature"][len(envelope["signature"]) - _bstr_len(envelope["signature"]):]
+            if not es256_verify(es256_key(keys["grant_owner"]), sig_structure(protected, payload), signature):
+                raise Refused("signature_invalid", "the owner's signature does not verify over the payload")
             chosen = 0
         else:
             entry_digest = hashlib.sha256(data_hash_input(envelope)).digest()

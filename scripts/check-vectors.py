@@ -993,28 +993,36 @@ def statement_type_of(sign1):
     return next((t for t, c in CONTENT_TYPES.items() if c == cty), None)
 
 
-def audit_publications(statement: bytes, auditor=None):
-    """`auditor` is what the auditor read from the chain: kid_has_code, chain_id and the ERC-1271
-    attestations it holds (none by default, and a kid without code). Every TAG ‖ H in the bytes publishes H. Only TAG ‖ H at key 2 of a delegation
-    statement whose hop hashes to H is well formed; anything else is flagged."""
-    found, i = [], statement.find(DELEGATION_TAG)
+def audit_publications(statement: bytes, auditor=None) -> dict:
+    """What an auditor finds in a statement. It applies admission's strict envelope (ADR-0072 D2):
+    a statement the envelope refuses was never registered, so it is never anchored and publishes
+    nothing, and the result gives the envelope's reason. Otherwise the auditor scans the statement's
+    data-hash form, the bytes the publication check rebuilds, so nothing in the unprotected header
+    publishes. Every TAG ‖ H in that form publishes H, at its offset there. Only TAG ‖ H at key 2 of
+    a delegation statement whose hop hashes to H is well formed; anything else is flagged.
+    `auditor` is what the auditor read from the chain: kid_has_code, chain_id and the ERC-1271
+    attestations it holds (none by default, and a kid without code)."""
+    try:
+        hashed = data_hash_input(statement_envelope(statement))
+    except Refused as e:
+        return {"envelope_reason": e.reason, "publications": []}
+    found, i = [], hashed.find(DELEGATION_TAG)
     while i != -1:
-        if i + 64 <= len(statement):
-            found.append((i, statement[i + 32:i + 64]))
-        i = statement.find(DELEGATION_TAG, i + 1)
+        if i + 64 <= len(hashed):
+            found.append((i, hashed[i + 32:i + 64]))
+        i = hashed.find(DELEGATION_TAG, i + 1)
     anchor_offset, struct_hash, signer, signed = None, None, None, []
     try:
-        # The signer and the signed ranges come from a lenient read: the outer array's head and
-        # the byte-string heads are not covered by the signature, so whoever holds the statement, or
-        # the signer, can choose them, and no tag in signed bytes may escape its signer that way.
-        lenient = lenient_cose_sign1(statement)
-        # The signature covers the protected header and the payload, not the unprotected header.
+        # The signer and the signed ranges come from a lenient read: admission hashes the protected
+        # header as submitted, in any key order, and the signature covers it and the payload, not
+        # the byte-string heads, the empty unprotected map or the signature itself.
+        lenient = lenient_cose_sign1(hashed)
         signed = [r for k in ("protected_bytes", "payload") for r in lenient[k].ranges]
         signer = statement_attributed_signer(lenient, auditor or {})
     except (ValueError, KeyError, IndexError, UnicodeDecodeError, RecursionError):
         pass
     try:
-        sign1 = parse_cose_sign1(statement)
+        sign1 = parse_cose_sign1(hashed)
         if statement_type_of(sign1) == "delegation":
             payload = parse_statement_payload("delegation", cbor_decode(sign1["payload"]))
             anchor_offset = sign1["shift"] + sign1["payload"].offset + payload[2].offset
@@ -1032,7 +1040,7 @@ def audit_publications(statement: bytes, auditor=None):
         attributed = signer if any(a <= off and off + 32 <= b for a, b in signed) else None
         out.append({"offset": off, "hash_hex": h.hex(), "verdict": verdict,
                     "signer_hex": attributed.hex() if attributed else None})
-    return out
+    return {"publications": out}
 
 
 def route_check(statement: bytes) -> str:
@@ -1192,7 +1200,7 @@ def check_statement(name: str, st, hops, keys) -> int:
             if pub[field] != got.hex():
                 print(f"{where}: publication {field} is {pub[field]}, recomputed {got.hex()}")
                 bad += 1
-        if [p["verdict"] for p in audit_publications(data)] != ["well-formed"]:
+        if [p["verdict"] for p in audit_publications(data)["publications"]] != ["well-formed"]:
             print(f"{where}: a delegation statement must hold exactly one, well formed, publication")
             bad += 1
     elif DELEGATION_TAG in data:
@@ -1338,8 +1346,9 @@ def check_delegated_spend_statements() -> int:
     for case in v["audit_cases"]:
         data = bytes.fromhex(case["cose_sign1_hex"])
         got = audit_publications(data, case.get("auditor"))
-        if got != case["expect"]["publications"]:
-            print(f"{name}: audit case {case['name']!r}: publications {got}, expected {case['expect']['publications']}")
+        want = {k: x for k, x in case["expect"].items() if k != "route"}
+        if got != want:
+            print(f"{name}: audit case {case['name']!r}: the auditor finds {got}, expected {want}")
             bad += 1
         if route_check(data) != case["expect"]["route"]:
             print(f"{name}: audit case {case['name']!r}: route {route_check(data)}, expected {case['expect']['route']}")
@@ -2522,6 +2531,17 @@ def _resigned_statement(v):
     row["expect"]["entry_digest_hex"] = statement_entry_digest(bytes.fromhex(row["statement_hex"])).hex()
 
 
+def _scanned_as_registered(v, name, signer_hex=None):
+    """Give an audit case the publication found by scanning its statement as registered, without the
+    strict envelope or the data-hash form."""
+    case = _named(v["audit_cases"], name)
+    raw = bytes.fromhex(case["cose_sign1_hex"])
+    off = raw.find(DELEGATION_TAG)
+    case["expect"] = {"publications": [{"offset": off, "hash_hex": raw[off + 32:off + 64].hex(),
+                                        "verdict": "flag:outside-key-2", "signer_hex": signer_hex}],
+                      "route": case["expect"]["route"]}
+
+
 # Each mutation breaks one rule of a fixture; --self-test requires
 # the checker to report at least one problem for every one of them.
 SELF_TEST_MUTATIONS = [
@@ -2547,38 +2567,28 @@ SELF_TEST_MUTATIONS = [
      lambda v: _set(_named(v["statements"], "delegation/D_HA")["publication"], idtimestamp_hex="019a8f6e2c000002")),
     ("erc7710-statements.json", "an audit verdict",
      lambda v: _set(_named(v["audit_cases"], "flag/hash-mismatch")["expect"]["publications"][0], verdict="well-formed")),
-    ("erc7710-statements.json", "a signer blamed for the unprotected header",
-     lambda v: _set(_named(v["audit_cases"], "refuse/spend-with-tag")["expect"]["publications"][0],
-                    signer_hex=next(k["address_hex"] for k in v["keys"] if k["label"].endswith("agent B statement key")))),
-    ("erc7710-statements.json", "a re-encoded statement's tag left unattributed",
-     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-reencoded")["expect"]["publications"][0],
-                    signer_hex=None)),
-    ("erc7710-statements.json", "a long tag 18 statement's tag left unattributed",
-     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-tag18-long")["expect"]["publications"][0],
-                    signer_hex=None)),
-    ("erc7710-statements.json", "an indefinite outer array: the tag left unattributed",
-     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-indefinite-array")["expect"]["publications"][0],
-                    signer_hex=None)),
+    ("erc7710-statements.json", "a tag only in the unprotected header published",
+     lambda v: _scanned_as_registered(v, "refuse/spend-with-tag")),
+    ("erc7710-statements.json", "a statement the strict envelope refuses publishing its tag",
+     lambda v: _scanned_as_registered(v, "flag/tag-in-another-statement-type-reencoded", _named(
+         v["audit_cases"], "flag/tag-in-another-statement-type")["expect"]["publications"][0]["signer_hex"])),
+    ("erc7710-statements.json", "an envelope reason swapped",
+     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-24-element-array")["expect"],
+                    envelope_reason="envelope_not_shortest_form")),
+    ("erc7710-statements.json", "a protected header that is not a map admitted",
+     lambda v: _named(v["audit_cases"], "flag/tag-in-statement-with-protected-not-a-map")["expect"].pop("envelope_reason")),
+    ("erc7710-statements.json", "a publication's offset in the registered bytes, not the data-hash form",
+     lambda v: _set(_named(v["audit_cases"], "well-formed/D_AB")["expect"]["publications"][0],
+                    offset=_named(v["audit_cases"], "well-formed/D_AB")["expect"]["publications"][0]["offset"] - 1)),
     ("erc7710-statements.json", "a simple value in the unprotected header: the tag left unattributed",
      lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-unprotected-simple")["expect"]["publications"][0],
-                    signer_hex=None)),
-    ("erc7710-statements.json", "a chunked payload: the tag left unattributed",
-     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-chunked-payload")["expect"]["publications"][0],
                     signer_hex=None)),
     ("erc7710-statements.json", "a high-s signature: the tag left unattributed",
      lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-high-s")["expect"]["publications"][0],
                     signer_hex=None)),
-    ("erc7710-statements.json", "an unprotected header that is not a map: the tag left unattributed",
-     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-unprotected-not-a-map")["expect"]["publications"][0],
-                    signer_hex=None)),
-    ("erc7710-statements.json", "a 24-element outer array: the tag left unattributed",
-     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-24-element-array")["expect"]["publications"][0],
-                    signer_hex=None)),
     ("erc7710-statements.json", "a tag ending in the protected header and running into the unprotected: left unattributed",
      lambda v: _set(_named(v["audit_cases"], "flag/tag-in-protected-header-running-into-unprotected")["expect"]["publications"][0],
                     signer_hex=None)),
-    ("erc7710-statements.json", "a protected header that is not a map: the tag left unflagged",
-     lambda v: _named(v["audit_cases"], "flag/tag-in-statement-with-protected-not-a-map")["expect"]["publications"].pop()),
     ("erc7710-leaf-salt-v1.json", "a pin with a trailing byte treated as a pin",
      lambda v: _set(_named(v["cases"], "pin-trailing-bytes")["expect"]["chains"][0],
                     binding=_named(v["cases"], "pin-trailing-bytes")["expect"]["chains"][0]["delegations"][0])),

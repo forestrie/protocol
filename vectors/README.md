@@ -366,11 +366,21 @@ decoder accepts although no section 7 kind names it: a spend of kind 5
 (`purpose-kind-5`), because purpose kinds are an open registry (spec section 7). The
 check fails if any of them is refused.
 
-**`audit_cases`.** Each gives statement bytes and every publication an
-auditor finds in them: the offset of `DELEGATION_TAG`, the hash `H` after
-it, the verdict and the signer the statement's signature recovers to, or
-`null` when the tag sits outside the protected header and the payload, which
-the signature does not cover. A case may
+**`audit_cases`.** Each gives statement bytes and what an auditor finds
+in them. The auditor applies admission's strict envelope (ADR-0072 D2)
+first. A statement the envelope refuses was never registered, so it is
+never anchored or accepted on chain and publishes nothing: its case gives
+`envelope_reason` (`envelope_not_shortest_form`, `envelope_malformed` or
+`protected_header_invalid`, as in `mmr-profile-01.json`) and no
+publications. Otherwise the auditor scans the statement's data-hash form,
+the bytes the publication check rebuilds (`0xd2 0x84`, the protected
+header, `a0`, the payload and the signature). So a tag only in the
+unprotected header publishes nothing, and a statement and its tag-18 form
+publish at one offset. Each publication gives the offset of
+`DELEGATION_TAG` in the data-hash form, the hash `H` after it, the verdict
+and the signer the statement's signature recovers to, or `null` when the
+tag sits outside the protected header and the payload, which the
+signature does not cover. A case may
 also give `auditor`, what the auditor read from the chain: `kid_has_code`,
 `chain_id` and the ERC-1271 `attestations` it holds (an attestation binds
 `address_hex`, `digest_hex`, `signature_hash_hex`, `magic_hex` and the
@@ -386,21 +396,23 @@ or refuses it because a revocation or spend statement holds the tag.
 | `flag/hash-mismatch` | `H(D_HA)`, while key 5 shows `D_AB` | `flag:hash-mismatch` |
 | `flag/signed-digest-not-struct-hash` | the digest `D_AB`'s delegator signed | `flag:hash-mismatch` |
 | `flag/tag-in-another-statement-type` | `H(D_AB)`, in a statement of another content type | `flag:outside-key-2` |
-| `refuse/spend-with-tag` | `H(D_AB)`, in a spend statement's unprotected header | `flag:outside-key-2` with no signer, and the route refuses it |
-| `flag/tag-in-another-statement-type-reencoded` | `H(D_AB)` in the signed payload of the stranger's statement, whose outer array head is not shortest | `flag:outside-key-2` attributed to the stranger, and the route refuses it |
-| `flag/tag-in-another-statement-type-tag18-long` | `H(D_AB)` in the signed payload of the stranger's statement, led by tag 18 as `0xd8 0x12` | `flag:outside-key-2` attributed to the stranger, and the route refuses it |
-| `flag/tag-in-another-statement-type-indefinite-array` | `H(D_AB)` in the signed payload of the stranger's statement, its outer array indefinite-length | `flag:outside-key-2` attributed to the stranger, and the route refuses it |
-| `flag/tag-in-another-statement-type-unprotected-simple` | the same, with `{-70000: true}` in the unprotected header | `flag:outside-key-2` attributed to the stranger, and the route refuses it |
-| `flag/tag-in-another-statement-type-chunked-payload` | the same, the payload an indefinite-length byte string of two chunks | `flag:outside-key-2` attributed to the stranger, and the route refuses it |
-| `flag/tag-in-another-statement-type-high-s` | the same, the KS256 signature malleated to high s | `flag:outside-key-2` attributed to the stranger, and the route accepts it (it decodes strictly) |
+| `refuse/spend-with-tag` | `H(D_AB)`, in a spend statement's unprotected header | nothing published, as the data-hash form holds no unprotected header; the route refuses it |
+| `flag/tag-in-another-statement-type-reencoded` | `H(D_AB)` in the signed payload of the stranger's statement, whose outer array head is not shortest | nothing published: `envelope_not_shortest_form`; the route refuses it |
+| `flag/tag-in-another-statement-type-tag18-long` | `H(D_AB)` in the signed payload of the stranger's statement, led by tag 18 as `0xd8 0x12` | nothing published: `envelope_not_shortest_form`; the route refuses it |
+| `flag/tag-in-another-statement-type-indefinite-array` | `H(D_AB)` in the signed payload of the stranger's statement, its outer array indefinite-length | nothing published: `envelope_not_shortest_form`; the route refuses it |
+| `flag/tag-in-another-statement-type-unprotected-simple` | `H(D_AB)` in the signed payload of the stranger's statement, with `{-70000: true}` in the unprotected header, which the envelope admits | `flag:outside-key-2` attributed to the stranger, at the offset of `flag/tag-in-another-statement-type`, and the route refuses it |
+| `flag/tag-in-another-statement-type-chunked-payload` | `H(D_AB)` in the stranger's statement, its payload an indefinite-length byte string of two chunks | nothing published: `envelope_not_shortest_form`; the route refuses it |
+| `flag/tag-in-another-statement-type-high-s` | `H(D_AB)` in the signed payload of the stranger's statement, its KS256 signature malleated to high s | `flag:outside-key-2` attributed to the stranger, and the route accepts it (it decodes strictly) |
 | `flag/tag-in-another-statement-type-v27`, `-v28` | `H(D_AB)` in the signed payload of the stranger's statement, its signature's last byte 27, and another with 28 | `flag:outside-key-2` attributed to the stranger, and the route accepts it |
 | `flag/tag-in-contract-signed-statement-attested` | `H(D_AB)` in a statement whose kid is a contract, signed with an owner's key; the case's `auditor` holds `kid_has_code` and an ERC-1271 attestation | `flag:outside-key-2` attributed to the contract, not to the owner the signature recovers to |
 | `flag/tag-in-contract-signed-statement-unattested` | the same, the `auditor` holding no attestation | `flag:outside-key-2` with no signer |
-| `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)` in the payload of a statement whose protected header is the integer `5` | `flag:outside-key-2` with no signer, and the route refuses it; neither crashes |
-| `refuse/revocation-with-tag` | `H(D_AB)`, in a revocation statement's unprotected header | `flag:outside-key-2` with no signer, and the route refuses it |
-| `well-formed/D_AB-tag18` | `H(D_AB)`, in a tag-18 delegation statement | `well-formed`, one byte later than in `well-formed/D_AB` |
-| `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header | `flag:outside-key-2` with no signer, and the route refuses it |
-| `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement whose outer array head is not shortest, so no strict decoder reads it | `flag:outside-key-2` with no signer, and the route refuses it |
+| `flag/tag-in-another-statement-type-unprotected-not-a-map` | `H(D_AB)` in the stranger's statement, its unprotected header the integer `0` | nothing published: `envelope_malformed`; the route refuses it |
+| `flag/tag-in-another-statement-type-24-element-array` | `H(D_AB)` in the stranger's statement, in an outer array of 24 elements | nothing published: `envelope_malformed`; the route refuses it |
+| `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)` in the payload of a statement whose protected header is the integer `5` | nothing published: `protected_header_invalid`; the route refuses it; neither crashes |
+| `refuse/revocation-with-tag` | `H(D_AB)`, in a revocation statement's unprotected header | nothing published; the route refuses it |
+| `well-formed/D_AB-tag18` | `H(D_AB)`, in a tag-18 delegation statement | `well-formed`, at the offset of `well-formed/D_AB` |
+| `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header | nothing published; the route refuses it |
+| `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement's unprotected header, its outer array head not shortest | nothing published: `envelope_not_shortest_form`; the route refuses it |
 
 **`map_key_order`** is a map whose labels differ in encoded length (`1`,
 `100`, `-1`), with its bytes in bytewise order and in length-first order.

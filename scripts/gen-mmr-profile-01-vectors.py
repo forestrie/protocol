@@ -204,6 +204,14 @@ def statements():
         ("reject/truncated", s[:-1], reject("envelope_malformed"), "the last byte of the signature missing"),
         ("reject/protected-not-well-formed", b"\x84" + bstr_raw(b"\xa2\x01\x26\x04") + b"\xa0" + payload_item + sig_item,
          reject("protected_header_invalid"), "a map of two pairs whose second value is missing"),
+        ("reject/protected-nested-odd-indefinite-map",
+         b"\x84" + bstr_raw(b"\xa3" + prot_content[1:] + b"\x3a\x00\x01\x11\x6f" + b"\xbf\x01\xff") + b"\xa0"
+         + payload_item + sig_item, reject("protected_header_invalid"),
+         "a value of an unread label that is an indefinite-length map holding a key and no value: not well-formed"),
+        ("reject/protected-nested-simple-below-32",
+         b"\x84" + bstr_raw(b"\xa3" + prot_content[1:] + b"\x3a\x00\x01\x11\x6f" + b"\xf8\x10") + b"\xa0"
+         + payload_item + sig_item, reject("protected_header_invalid"),
+         "a value of an unread label that is the two-byte simple value 16: not well-formed (RFC 8949 section 3.3)"),
         ("reject/protected-not-a-map", b"\x84" + bstr_raw(b"\x81\x01") + b"\xa0" + payload_item + sig_item,
          reject("protected_header_invalid"), "the protected header is an array"),
         ("reject/protected-duplicate-label", b"\x84" + bstr_raw(prot_content[:1].replace(b"\xa2", b"\xa3") + prot_content[1:] + b"\x01\x26")

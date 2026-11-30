@@ -866,6 +866,7 @@ def _lenient_item(data: bytes, off: int):
     indefinite lengths, tags, simple values and floats, and any map key order. A byte string
     comes back as a Span holding its content, with `ranges`, the (start, end) offsets in `data` of
     each chunk the content comes from (one for a definite string)."""
+    start = off
     major, n, off = _lenient_head(data, off)
     if major in (0, 1) and n is not None:
         return (n if major == 0 else -1 - n), off
@@ -894,11 +895,15 @@ def _lenient_item(data: bytes, off: int):
     if major == 6 and n is not None:
         return _lenient_item(data, off)
     if major == 7 and n is not None:
+        if data[start] & 0x1F == 24 and n < 32:
+            raise ValueError("a two-byte simple value below 32 is not well-formed")
         return None, off
     if major in (4, 5):
         items = []
         while True:
             if n is None and data[off:off + 1] == b"\xff":
+                if major == 5 and len(items) % 2:
+                    raise ValueError("an indefinite-length map with a key and no value")
                 off += 1
                 break
             if n is not None and len(items) == n * (2 if major == 5 else 1):

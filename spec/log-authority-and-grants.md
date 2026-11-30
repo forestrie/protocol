@@ -139,6 +139,11 @@ refuses any other count with `receipt_count`
 ([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)). This is why a sealed grant is **self-authenticating**: it carries
 its own proof, so a verifier needs nothing from the operator to check it.
 
+The `-65538` fields sit in the unprotected header and carry log authority, so
+a grant verifier recomputes the inner hash from them and refuses a grant whose
+fields do not hash to its signed payload with `grant_payload_mismatch`
+([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4.3).
+
 **A grant is an "other application" entry.** In the vocabulary of
 [-01 §4.1](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01#section-4.1)
 a grant is not a SCITT Signed Statement. It is committed as the packed fields

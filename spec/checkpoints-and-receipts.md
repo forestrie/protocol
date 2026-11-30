@@ -100,8 +100,9 @@ the base. Every verifier of a consistency proof, on-chain or off, MUST:
 1. take `tree-size-1` from state it already trusts — its own accumulator, or
    on-chain the anchored size — never from the proof;
 2. require the signed `tree-size-2` to equal the declared one, carried as a
-   CBOR unsigned integer;
-3. require `tree-size-2` to be a complete MMR size;
+   CBOR unsigned integer (`size_not_uint` when it is another type);
+3. require `tree-size-2` to be a complete MMR size
+   (`incomplete_tree_size`);
 4. require each origin peak's path to have exactly the length the two sizes
    imply, and every origin peak below the split to prove the same root; the
    number of proven roots and of right peaks is then fixed by the sizes;
@@ -118,8 +119,8 @@ The protected header of every receipt, of inclusion or consistency, is core
 deterministic CBOR as -01 requires (RFC 8949 §4.2.1): shortest-form
 arguments, definite lengths, map keys in bytewise lexicographic order of
 their encodings, no duplicate keys, and the map occupying the whole protected
-byte string. A label is an integer or a text string, and an integer label
-outside int64 is rejected. The sealer emits
+byte string. A label is an integer or a text string (`label_type` when it is
+neither), and an integer label outside int64 is rejected. The sealer emits
 `{1: alg, 395: 3, -65933: tree-size-2}`, and univocity rejects anything
 else it cannot read as such a header.
 
@@ -137,12 +138,18 @@ rules as the rest of the header:
   string only);
 - any well-formed simple value, `undefined` included.
 
-Arrays, maps and tags may nest at most 16 deep below the label's value, which
-is depth 0. A deeper item is rejected by every verifier alike.
+Nesting depth counts items, and the label's value is at depth 0. The deepest
+item accepted sits at depth 16, so an empty array at depth 16 is accepted
+(it holds nothing deeper), and any item at depth 17 is refused with
+`nesting_too_deep`, by every verifier alike.
 
 **`crit` is read.** If label 2 is present it must be a non-empty array of
-labels, each present in the protected header, and a receipt whose `crit` names
-a label the verifier does not implement is rejected. `tree-size-2` need not be
+labels, each present in the protected header; otherwise the receipt is
+refused with `crit_invalid`. Only then is support checked: a receipt whose
+`crit` names a label the verifier does not implement is refused with
+`crit_unsupported`. Presence comes before support, so a `crit` that lists an
+absent label gives `crit_invalid` even when that label is also one the
+verifier does not implement. `tree-size-2` need not be
 listed in `crit`. Keys inside the `396` map stay integers, and the value under
 `396` key `-2` carries no tag.
 
@@ -249,9 +256,9 @@ CBOR array:
 is present for every leaf and absent for an interior node.
 
 - **The payload is always detached** (nil): the verifier supplies the peak. A
-  receipt with an attached payload is rejected.
+  receipt with an attached payload is refused with `receipt_malformed`.
 - **A Forestrie receipt carries exactly one inclusion proof**, and a Forestrie
-  verifier requires exactly one. The generic MMR primitives accept several, in
+  verifier requires exactly one (`receipt_malformed` for more than one). The generic MMR primitives accept several, in
   increasing order of position.
 - **Every verifier requires**
   `index_height(index) + len(inclusion-path) ≤ 62` (-01 §6.1), refusing with
@@ -259,7 +266,8 @@ is present for every leaf and absent for an interior node.
 - **Every verifier requires `vds`** (395) to be present and supported, and
   equal to the trusted accumulator's value when it checks against one
   (`vds_unsupported`, `vds_mismatch`).
-- **Producers compute paths only against a complete size**: the checkpointed
+- **Producers compute paths only against a complete size**, and refuse any
+  other with `incomplete_tree_size`: the checkpointed
   `tree-size-2` whose peak receipt is used.
 
 When the checkpoint the receipt was minted from carries a delegation
@@ -423,6 +431,35 @@ departures remain, which a verifier must tolerate:
 3. Forestrie verifiers read ts-leaf-data strictly (§4, layer C). Only the
    generic primitives treat it as opaque, so a Forestrie verifier refuses a
    -01 receipt from another log whose ts-leaf-data is not Forestrie's.
+
+### 4.3 Refusal reasons
+
+Each reason below is a stable string that every verifier or producer maps to
+its own error type. The reasons for leaf admission are in
+[leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+§5.3 and §5.5; the signature, `vds` and ts-leaf-data reasons are named where
+the rule is stated (§1.3 and §4 above).
+
+| Reason | Rule it enforces |
+|---|---|
+| `receipt_malformed` | A receipt of inclusion has an attached payload, more than one inclusion proof, the -00 `{1, 2}` map form, or a path element that is not 32 bytes (§4; ADR-0072 D10.1 to D10.3) |
+| `receipt_count` | Label `394` does not hold exactly one receipt on a Forestrie-Grant or an artifact a Forestrie registration service mints; or, on any other transparent statement, not exactly one receipt verifies under the caller's trust root (§4; [ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)) |
+| `incomplete_tree_size` | A size is not a complete MMR size: a producer asked for a path against one, or a signed `tree-size-2` that is not complete (§1.2, §4; ADR-0072 D10.6) |
+| `size_not_uint` | `tree-size-2` is not a CBOR unsigned integer (§1.2) |
+| `label_type` | A protected-header label is neither an integer nor a text string (§1.3) |
+| `nesting_too_deep` | An item under an unread label sits at depth 17 or deeper (§1.3) |
+| `crit_invalid` | `crit` is not a non-empty array of labels that are all present in the protected header. Checked before support (§1.3) |
+| `crit_unsupported` | `crit` lists a label, present in the header, that the verifier does not implement (§1.3) |
+| `signature_invalid` | The signature does not verify over the peak the proof and the entry imply (tampered ts-leaf-data, or another entry), or a Forestrie-Grant's owner signature does not verify over its payload (§4, layer A) |
+| `signature_malleable` | The signature is a malleable form, such as a high-s ES256 signature (§1.3) |
+| `signed_size_missing`, `signed_size_mismatch` | The protected header has no `tree-size-2`, or its `tree-size-2` is not the size the proofs reach; for a relayed chain, not the last step's (§1.2, §1.3) |
+| `chain_not_contiguous` | A relayed step's `tree-size-1` is not the previous step's `tree-size-2`, or the first step's is not the verifier's trusted base (§1.2) |
+| `shortest_form`, `key_order`, `duplicate_key`, `trailing_bytes`, `truncated`, `key_beyond_int64`, `invalid_utf8`, `indefinite_length`, `malformed` | A protected header, or an item under an unread label, breaks the deterministic-encoding rules of §1.3 (a head not in shortest form, keys not in bytewise order, a duplicate key, bytes left over or missing, an integer label outside int64, invalid UTF-8, an indefinite length, any other fault) |
+| `grant_payload_mismatch` | The `-65538` fields of a Forestrie-Grant do not hash to its signed payload. The fields sit in the unprotected header and carry log authority, so a grant verifier recomputes the inner hash from them ([log-authority-and-grants.md](./log-authority-and-grants.md); ADR-0072 D3) |
+
+Receipts of consistency keep the form [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md)
+D1 to D8 specify, unchanged, with the `vds` comparison of ADR-0072 D7 added
+(ADR-0072 D10.9).
 
 ## 5. Identifiers and time
 

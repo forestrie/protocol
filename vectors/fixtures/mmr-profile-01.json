@@ -1207,7 +1207,7 @@
         "receipt_index": 1,
         "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
       },
-      "note": "another service's receipt (vds 2, its own key id) first, the Forestrie receipt second: a verifier of a statement that is not a Forestrie artifact picks out the receipt of its trusted sealer"
+      "note": "another service's receipt (vds 2, its own key id) first, the Forestrie receipt second: a verifier of a transparent statement that is neither a Forestrie-Grant nor minted by canopy picks out the receipt whose kid is its trusted sealer's. Pending the specification: ADR-0072 D5 says a Forestrie artifact carries exactly one receipt, and the rule for other statements is not yet in the specification"
     },
     {
       "name": "accept/grant-one-receipt",

@@ -408,7 +408,9 @@ def fixture():
         ("accept/statement-foreign-receipt-first", "statement", transparent([foreign, s3_receipt]),
          accept(receipt_index=1, entry_digest_hex=s3["entry_digest_hex"]),
          "another service's receipt (vds 2, its own key id) first, the Forestrie receipt second: a verifier of a "
-         "statement that is not a Forestrie artifact picks out the receipt of its trusted sealer"),
+         "transparent statement that is neither a Forestrie-Grant nor minted by canopy picks out the receipt "
+         "whose kid is its trusted sealer's. Pending the specification: ADR-0072 D5 says a Forestrie artifact "
+         "carries exactly one receipt, and the rule for other statements is not yet in the specification"),
         ("accept/grant-one-receipt", "grant", grant_artifact([grant_receipt]),
          accept(receipt_index=0, entry_digest_hex=by_index[0]["entry_digest_hex"]),
          "a Forestrie-Grant: the grant's payload form at -65538, its one receipt at 394, no -65537; the "

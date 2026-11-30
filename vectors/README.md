@@ -155,10 +155,20 @@ different digests. A protected header whose keys are out of order is
 admitted and hashed as submitted.
 
 In `transparent_statements`, a Forestrie-Grant carries exactly one
-receipt. A statement that is not a Forestrie artifact may carry another
-service's receipt beside Forestrie's, and its verifier picks out the
-receipt whose `kid` is its trusted sealer's. The other service's receipt
-comes first, so a verifier that takes the first receipt fails that vector.
+receipt (D5). A transparent statement that is neither a Forestrie-Grant
+nor an artifact canopy mints may carry another service's receipt beside
+Forestrie's, and its verifier picks out the receipt whose `kid` is its
+trusted sealer's. The other service's receipt comes first, so a verifier
+that takes the first receipt fails that vector.
+
+**Pending the specification.** The `accept/statement-foreign-receipt-first`
+row, and the selection of a receipt by `kid`, are an owner ruling of
+2026-11-30 that has not yet landed in the protocol specification.
+ADR-0072 D5 says only that a Forestrie artifact carries exactly one
+receipt. Until the specification states the rule, implementations should
+not treat that row as settled. Nothing pins what happens when no receipt,
+or more than one, matches the trusted `kid` on such a statement: the
+reference checker answers `receipt_count`, and no vector holds it.
 
 Protected-header conformance (D6 and D7: bytewise order, text-string
 labels, the deep skip at nesting depth 16 and 17, `crit` and `vds`) is

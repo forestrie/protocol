@@ -100,13 +100,14 @@ both.
 
 A statement is registered either as the bare COSE_Sign1 array or as a
 **tag-18** COSE_Sign1: CBOR tag 18, the byte `0xd2`, then the array. The
-entry commits to the bytes as registered, so a tagged statement's bytes
-start with `0xd2`, and so does the `prefix` the publication check rebuilds
-for a tagged delegation statement (§8). The signature and the protected
-header do not cover the tag. Tag 18 is the only tag a statement may hold,
-once, outermost; everything this document says of a statement's bytes
-applies to the bytes as registered, and everything it says of its
-structure applies to the array inside the tag.
+entry commits the **data-hash form** of the statement (tag 18 always
+present, unprotected header `a0`; §8), so the bytes an entry commits
+always start `d2 84`, and so does the `prefix` the publication check
+rebuilds (§8). The signature and the protected header do not cover the
+tag. Tag 18 is the only tag a statement may hold, once, outermost;
+everything this document says of a statement's bytes applies to the
+data-hash form, and everything it says of its structure applies to the
+array inside the tag.
 
 ```cddl
 spend-statement-protected = {
@@ -362,10 +363,12 @@ publishing anything, by accident or on purpose.
 Nothing stops someone with a grant to a log, or its checkpoint authority,
 from putting the tag in some other statement. So:
 
-- every `DELEGATION_TAG ‖ H` in an anchored statement's bytes is a
-  publication of `H`, which is what the chain accepts;
-- an auditor finds publications by scanning statement bytes, as registered,
-  for the tag, and accepts one as **well formed** only when the statement
+- every `DELEGATION_TAG ‖ H` in an anchored statement's data-hash form
+  (§8) is a publication of `H`, which is what the chain accepts; a tag
+  in a registered statement's unprotected header is not in the data-hash
+  form and publishes nothing;
+- an auditor finds publications by scanning the data-hash form of the
+  statement for the tag, and accepts one as **well formed** only when the statement
   (after a single leading tag 18 is stripped, §3) is a delegation
   statement, the tag and `H` are its payload's key 2, and `H` is the
   delegation hash recomputed from key 5;

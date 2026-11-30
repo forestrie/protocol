@@ -2200,12 +2200,25 @@ def verify_peak_receipt(receipt: bytes, peak: bytes, sealer) -> int:
     check_vds(parts["protected"], None)
     if parts["payload"] is not None:
         raise Refused("receipt_malformed", "an attached payload")
-    index, path, _ = inclusion_proof(parts)
+    index, path, ts_leaf_data = inclusion_proof(parts)
     if path:
         raise Refused("receipt_malformed", "a peak receipt has an empty path")
+    if bool(ts_leaf_data) != (index_height(index) == 0):
+        raise Refused("receipt_malformed", "ts-leaf-data is present exactly for a leaf (D9, D10.1)")
     if not es256_verify(sealer, sig_structure(parts["protected_bytes"], peak), parts["signature"]):
         raise Refused("signature_invalid")
     return index
+
+
+def statement_signature_verifies(data: bytes, key) -> bool:
+    """The signer's ES256 signature over a statement's protected header and attached payload, as
+    submitted. A nil payload is signed over content the statement does not carry, so it is not checked."""
+    envelope = statement_envelope(data)
+    body = {k: envelope[k][len(envelope[k]) - _bstr_len(envelope[k]):] for k in ("protected", "signature")}
+    if envelope["payload"] == b"\xf6":
+        return True
+    payload = envelope["payload"][len(envelope["payload"]) - _bstr_len(envelope["payload"]):]
+    return es256_verify(key, sig_structure(body["protected"], payload), body["signature"])
 
 
 def entry_digest_of(entry: dict) -> bytes:
@@ -2395,10 +2408,13 @@ def check_mmr_profile_01() -> int:
         if got != row["expect"]:
             problem("ts_leaf_data", row, f"expect {row['expect']}, got {got}")
 
+    signer = es256_key(keys["statement_signer"])
     for row in v["statements"]:
         got = _verdict(lambda: {"entry_digest_hex": statement_entry_digest(bytes.fromhex(row["statement_hex"])).hex()})
         if got != row["expect"]:
             problem("statements", row, f"expect {row['expect']}, got {got}")
+        if got["result"] == "accept" and not statement_signature_verifies(bytes.fromhex(row["statement_hex"]), signer):
+            problem("statements", row, "the statement signer's signature does not verify")
 
     log = v["log"]
     leaves = []
@@ -2408,6 +2424,8 @@ def check_mmr_profile_01() -> int:
         leaf = leaf_value(e["mmr_index"], ts_leaf_data, digest)
         if (e["ts_leaf_data_hex"], e["entry_digest_hex"], e["leaf_hex"]) != (ts_leaf_data.hex(), digest.hex(), leaf.hex()):
             problem("log.entries", e, "ts-leaf-data, entry-digest or leaf does not recompute")
+        if e["kind"] != "grant" and not statement_signature_verifies(bytes.fromhex(e["statement_hex"]), signer):
+            problem("log.entries", e, "the statement signer's signature does not verify")
         if e["mmr_index"] != len(mmr_nodes(leaves)):
             problem("log.entries", e, "mmr_index is not where the leaf lands")
         leaves.append(leaf)
@@ -2461,6 +2479,8 @@ def check_mmr_profile_01() -> int:
         got = transparent_statement_verdict(row, keys)
         if got != row["expect"]:
             problem("transparent_statements", row, f"expect {row['expect']}, got {got}")
+        if row["kind"] == "statement" and not statement_signature_verifies(bytes.fromhex(row["transparent_statement_hex"]), signer):
+            problem("transparent_statements", row, "the statement signer's signature does not verify")
     return bad
 
 
@@ -2478,9 +2498,36 @@ def _set(item, **fields):
     item.update(fields)
 
 
-# Each mutation breaks one rule of a delegated-spend fixture; --self-test requires
+def _interior_peak_with_ts_leaf_data(v):
+    """Give the receipt of interior peak 6 a ts-leaf-data (a leaf's idtimestamp record) in its proof,
+    in the peak receipts and in the checkpoint that carries them. The signature is over the peak, so
+    nothing else changes."""
+    row = _named(v["peak_receipts"], "peak/6")
+    old = row["receipt_hex"]
+    new = old.replace("43820680", "4d83068049" + "01" + "00" * 8)
+    assert new != old and len(old) // 2 < 256 and len(new) // 2 < 256
+    row["receipt_hex"] = new
+    cp = v["checkpoint"]
+    cp["receipt_hex"] = cp["receipt_hex"].replace(f"58{len(old) // 2:02x}{old}", f"58{len(new) // 2:02x}{new}")
+
+
+def _resigned_statement(v):
+    """Flip a byte of a statement's signature, and give the row the entry-digest of the changed bytes, so
+    only the signature is wrong."""
+    row = _named(v["statements"], "accept/untagged")
+    row["statement_hex"] = _flip(row["statement_hex"])
+    row["expect"]["entry_digest_hex"] = statement_entry_digest(bytes.fromhex(row["statement_hex"])).hex()
+
+
+# Each mutation breaks one rule of a fixture; --self-test requires
 # the checker to report at least one problem for every one of them.
 SELF_TEST_MUTATIONS = [
+    ("mmr-profile-01.json", "a peak receipt of an interior node carrying ts-leaf-data", _interior_peak_with_ts_leaf_data),
+    ("mmr-profile-01.json", "a statement signature that does not verify, its digest recomputed", _resigned_statement),
+    ("mmr-profile-01.json", "a leaf's entry-digest",
+     lambda v: _set(v["log"]["entries"][1], entry_digest_hex=_flip(v["log"]["entries"][1]["entry_digest_hex"]))),
+    ("mmr-profile-01.json", "a receipt refusal's reason",
+     lambda v: _set(_named(v["inclusion_receipts"], "reject/attached-payload"), expect={"result": "reject", "reason": "signature_invalid"})),
     ("erc7710-statements.json", "a delegation signature byte",
      lambda v: _set(_named(v["delegations"], "D_AB"), signature_hex=_flip(_named(v["delegations"], "D_AB")["signature_hex"], 10))),
     ("erc7710-statements.json", "a caveat's terms",
@@ -2635,7 +2682,7 @@ def self_test() -> int:
     import io
 
     checks = {"erc7710-statements.json": check_delegated_spend_statements, "payment-nonce.json": check_payment_nonce,
-              "erc7710-leaf-salt-v1.json": check_leaf_salt}
+              "erc7710-leaf-salt-v1.json": check_leaf_salt, "mmr-profile-01.json": check_mmr_profile_01}
     missed = 0
     for name, what, mutate in SELF_TEST_MUTATIONS:
         fixture = copy.deepcopy(load(name))

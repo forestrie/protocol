@@ -248,7 +248,10 @@ courtesy, never a substitute.
 
 ### 5.0 Admission order
 
-The checks run in this order, and the first failure refuses the entry:
+The checks run in this order, and the first failure refuses the entry.
+The order is a choice of this specification, not of ADR-0072; it decides
+only which stable reason an entry with several faults receives, and the
+conformance vectors pin it:
 
 1. the strict envelope (§5.5);
 2. the entry's own algorithm (§5.5);
@@ -292,6 +295,11 @@ endorsement and be admitted under the `grantData` binding instead.
 | `endorsement_root_mismatch` | Verifies as an artifact, but not under this grant's `grantData` |
 | `endorsement_uv_required` | The grant requires user verification; the assertion lacks the flag |
 | `endorsement_expired` | Outside the window, in either direction, or a malformed window |
+
+The strict-envelope reasons (`envelope_not_shortest_form`,
+`envelope_malformed`, `protected_header_invalid`) and
+`webauthn_entry_unsupported` are in §5.5. They are checked before this
+table's reasons (§5.0).
 
 > **Why a bad signature is a root mismatch.** The trust anchor is a raw
 > coordinate pair taken from the grant, so "this signature does not verify"

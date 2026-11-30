@@ -108,9 +108,10 @@ the base. Every verifier of a consistency proof, on-chain or off, MUST:
    number of proven roots and of right peaks is then fixed by the sizes;
 5. require `vds` (395) to be present and to equal the value it trusts. A
    verifier that starts from the empty tree takes the value from the header,
-   and that value is thereafter part of its trusted state. A missing or
-   unsupported value fails with `vds_unsupported`, a mismatch with
-   `vds_mismatch`. The contract compares with a compiled constant.
+   and that value is thereafter part of its trusted state, so a receipt of
+   consistency from the empty tree must carry a supported `vds`, else
+   `vds_unsupported`. A missing or unsupported value fails with
+   `vds_unsupported`, a mismatch with `vds_mismatch`. The contract compares with a compiled constant.
 
 The reference fold is univocity's `consistentRootsForSizes`; the Go and
 TypeScript verifiers port it line for line against one set of vectors.
@@ -290,6 +291,12 @@ caller holds (layer A below, the first trust question of
 If none verifies, or more than one does, it refuses with `receipt_count`. A
 receipt's `kid` may order the attempts but decides nothing, and a receipt
 that does not verify is ignored.
+
+A verifier of a non-grant statement tries every receipt, because two
+verifying is a refusal, so any order a `kid` suggests never changes a verdict.
+If none verifies, it refuses with `receipt_count` only, never with a failing
+receipt's own reason. For a Forestrie-Grant the count is checked first, and
+then its one receipt's own failure reason is reported.
 
 Verification decomposes into three layers, which should be named separately
 because they fail for different reasons and carry different trust:

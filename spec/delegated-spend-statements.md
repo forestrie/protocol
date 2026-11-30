@@ -349,7 +349,10 @@ the tag, so a delegator names a log whose grants it controls.
 
 A revocation or spend statement carries its delegation hash bare, at key 8,
 and never encodes `DELEGATION_TAG`, anywhere in its bytes. A registration
-service that accepts these two types strips a single leading tag 18 (§3),
+service that accepts these two types first applies the admission envelope
+(ADR-0072 D2; reasons in
+[leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+§5.5) and then its own rules below. It strips a single leading tag 18 (§3),
 classifies the statement by its content type, and refuses, on its route, a
 statement of either type whose bytes hold the tag, headers included. Bytes
 that hold the tag and do not decode strictly as a COSE_Sign1 cannot be
@@ -401,6 +404,12 @@ bytes the signature covers are the protected header and the payload as found,
 which is why a tag in either is attributed to the signer and a tag in the
 unprotected header is not.
 
+Publication offsets are counted in the data-hash form (`d2 84`, the protected
+header, `a0`, the payload, the signature), so an untagged statement's offsets
+are those of its tag-18 form, and a statement and its tag-18 form publish at
+one offset. A tag that sits only in the unprotected header is not in that form
+and publishes nothing.
+
 Attribution follows the statement's `alg` (protected key 1) and, for KS256,
 its `kid` (protected key 4, the signer's 20-byte address):
 
@@ -444,32 +453,30 @@ the bytes of key 5's signature, which the delegation hash does not cover.
 
 | Vector | Publication | Verdict |
 |---|---|---|
+| `well-formed/D_AB-tag18` | `H(D_AB)` in a tag-18 delegation statement, at the offset of `well-formed/D_AB` | well formed |
 | `well-formed/D_AB` | `H(D_AB)` | well formed |
-| `flag/tag-in-hop-signature` | `H(D_AB)` at key 2, and `H(D_HA)` inside key 5's signature bytes | well formed, and `outside-key-2` |
+| `flag/tag-in-hop-signature` | `H(D_AB)` at key 2, and `H(D_HA)` inside key 5's signature bytes | well formed; `outside-key-2` |
 | `flag/hash-mismatch` | `H(D_HA)`, while key 5 shows `D_AB` | `hash-mismatch` |
 | `flag/signed-digest-not-struct-hash` | the typed-data digest of `D_AB`, so `D_AB` stays unpublished | `hash-mismatch` |
-| `flag/tag-in-another-statement-type` | `H(D_AB)`, from a statement of another type signed by someone else | `outside-key-2` |
-| `refuse/spend-with-tag` | `H(D_AB)`, in a spend statement's unprotected header; refused on the route (§8.1) | `outside-key-2`, no signer |
-| `refuse/revocation-with-tag` | `H(D_AB)`, in a revocation statement's unprotected header; refused on the route (§8.1) | `outside-key-2`, no signer |
-| `well-formed/D_AB-tag18` | `H(D_AB)` in a tag-18 delegation statement, one byte later than in `well-formed/D_AB` | well formed |
-| `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header; refused on the route (§8.1) | `outside-key-2`, no signer |
-| `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement whose outer array head is longer than it needs; refused on the route (§8.1) | `outside-key-2`, no signer |
-| `flag/tag-in-another-statement-type-reencoded` | `H(D_AB)`, in the payload of the stranger's statement whose outer array head is longer than it needs | `outside-key-2`, the stranger |
-| `flag/tag-in-another-statement-type-tag18-long` | `H(D_AB)`, in the payload of the stranger's statement led by tag 18 written `0xd8 0x12` | `outside-key-2`, the stranger |
-| `flag/tag-in-another-statement-type-indefinite-array` | `H(D_AB)`, in the payload of the stranger's statement whose outer array is indefinite-length | `outside-key-2`, the stranger |
-| `flag/tag-in-another-statement-type-unprotected-simple` | `H(D_AB)`, in the payload of the stranger's statement with `{-70000: true}` in its unprotected header | `outside-key-2`, the stranger |
-| `flag/tag-in-another-statement-type-chunked-payload` | `H(D_AB)`, in the payload of the stranger's statement whose payload is an indefinite-length byte string | `outside-key-2`, the stranger |
+| `flag/tag-in-another-statement-type` | `H(D_AB)`, from a statement of another type signed by someone else | `outside-key-2`, the stranger |
+| `refuse/spend-with-tag` | `H(D_AB)`, in a spend statement's unprotected header | nothing published; the route refuses it |
+| `refuse/revocation-with-tag` | `H(D_AB)`, in a revocation statement's unprotected header | nothing published; the route refuses it |
+| `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header | nothing published; the route refuses it |
+| `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement's unprotected header, its outer array head longer than it needs | nothing published: `envelope_not_shortest_form`; the route refuses it |
+| `flag/tag-in-another-statement-type-reencoded` | `H(D_AB)`, in the payload of the stranger's statement whose outer array head is longer than it needs | nothing published: `envelope_not_shortest_form`; the route refuses it |
+| `flag/tag-in-another-statement-type-tag18-long` | `H(D_AB)`, in the payload of the stranger's statement led by tag 18 written `0xd8 0x12` | nothing published: `envelope_not_shortest_form`; the route refuses it |
+| `flag/tag-in-another-statement-type-indefinite-array` | `H(D_AB)`, in the payload of the stranger's statement whose outer array is indefinite-length | nothing published: `envelope_not_shortest_form`; the route refuses it |
+| `flag/tag-in-another-statement-type-unprotected-simple` | `H(D_AB)`, in the payload of the stranger's statement with `{-70000: true}` in its unprotected header, which the envelope admits | `outside-key-2`, the stranger; the route refuses it |
+| `flag/tag-in-another-statement-type-chunked-payload` | `H(D_AB)`, in the stranger's statement whose payload is an indefinite-length byte string | nothing published: `envelope_not_shortest_form`; the route refuses it |
 | `flag/tag-in-another-statement-type-high-s` | `H(D_AB)`, in the payload of the stranger's statement whose KS256 signature has a high s | `outside-key-2`, the stranger |
-| `flag/tag-in-another-statement-type-v27`, `-v28` | `H(D_AB)`, in the payload of the stranger's statement whose signature ends in `v` 27, and in another ending in 28 | `outside-key-2`, the stranger |
+| `flag/tag-in-another-statement-type-v27` | `H(D_AB)`, in the payload of the stranger's statement whose signature ends in `v` 27, and in another ending in 28 (`-v28`) | `outside-key-2`, the stranger |
 | `flag/tag-in-contract-signed-statement-attested` | `H(D_AB)`, in a statement whose `kid` is a contract, signed with an owner's key, with an ERC-1271 attestation | `outside-key-2`, the contract |
 | `flag/tag-in-contract-signed-statement-unattested` | the same statement, with no attestation | `outside-key-2`, no signer |
-
-The `-reencoded`, `-tag18-long`, `-indefinite-array` and `-chunked-payload`
-rows are statements the admission envelope refuses (an outer head, a tag 18
-or a payload string not in shortest form). A strict auditor never reaches them
-(§8.2), so a registered log holds none; the rows pin what the pinned
-reference checker answers if one is handed the bytes directly. They are
-vectors of the Vectors PR and are reconciled with this section there.
+| `flag/tag-in-contract-signed-statement-attested-at-another-block` | the same statement, with an attestation read at a block after its registration | `outside-key-2`, no signer |
+| `flag/tag-in-another-statement-type-unprotected-not-a-map` | `H(D_AB)`, in the stranger's statement whose unprotected header is the integer `0` | nothing published: `envelope_malformed`; the route refuses it |
+| `flag/tag-in-another-statement-type-24-element-array` | `H(D_AB)`, in the stranger's statement in an outer array of 24 elements | nothing published: `envelope_malformed`; the route refuses it |
+| `flag/tag-in-protected-header-running-into-unprotected` | `TAG ‖ H[:31]` ending the protected header, with the empty unprotected header's `a0` as the last byte of `H` | `outside-key-2`, the stranger |
+| `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)`, in the payload of a statement whose protected header is the integer `5` | nothing published: `protected_header_invalid`; the route refuses it |
 
 ### 8.3 The statement vectors
 

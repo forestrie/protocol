@@ -386,8 +386,13 @@ also give `auditor`, what the auditor read from the chain: `kid_has_code`,
 `address_hex`, `digest_hex`, `signature_hash_hex`, `magic_hex` and the
 `block_number` it was read at, which must equal the auditor's
 `registration_block`, the block current at the entry's registration). Each
-also gives `route`: whether a registration service accepts the statement
-or refuses it because a revocation or spend statement holds the tag.
+also gives `route`, what a registration service does with the statement.
+It applies the same envelope and refuses what that refuses, as
+`refused:<envelope reason>`. It then classifies the statement by its
+content type, after one leading tag 18; the unprotected header is not
+committed (D4), so nothing in it changes that. A revocation or spend
+statement whose bytes hold the tag is `refused:tag-present`; anything else
+is `accepted`.
 
 | Case | Publication | Verdict |
 |---|---|---|
@@ -397,22 +402,22 @@ or refuses it because a revocation or spend statement holds the tag.
 | `flag/signed-digest-not-struct-hash` | the digest `D_AB`'s delegator signed | `flag:hash-mismatch` |
 | `flag/tag-in-another-statement-type` | `H(D_AB)`, in a statement of another content type | `flag:outside-key-2` |
 | `refuse/spend-with-tag` | `H(D_AB)`, in a spend statement's unprotected header | nothing published, as the data-hash form holds no unprotected header; the route refuses it |
-| `flag/tag-in-another-statement-type-reencoded` | `H(D_AB)` in the signed payload of the stranger's statement, whose outer array head is not shortest | nothing published: `envelope_not_shortest_form`; the route refuses it |
-| `flag/tag-in-another-statement-type-tag18-long` | `H(D_AB)` in the signed payload of the stranger's statement, led by tag 18 as `0xd8 0x12` | nothing published: `envelope_not_shortest_form`; the route refuses it |
-| `flag/tag-in-another-statement-type-indefinite-array` | `H(D_AB)` in the signed payload of the stranger's statement, its outer array indefinite-length | nothing published: `envelope_not_shortest_form`; the route refuses it |
-| `flag/tag-in-another-statement-type-unprotected-simple` | `H(D_AB)` in the signed payload of the stranger's statement, with `{-70000: true}` in the unprotected header, which the envelope admits | `flag:outside-key-2` attributed to the stranger, at the offset of `flag/tag-in-another-statement-type`, and the route refuses it |
-| `flag/tag-in-another-statement-type-chunked-payload` | `H(D_AB)` in the stranger's statement, its payload an indefinite-length byte string of two chunks | nothing published: `envelope_not_shortest_form`; the route refuses it |
+| `flag/tag-in-another-statement-type-reencoded` | `H(D_AB)` in the signed payload of the stranger's statement, whose outer array head is not shortest | nothing published, and the route refuses it: `envelope_not_shortest_form` |
+| `flag/tag-in-another-statement-type-tag18-long` | `H(D_AB)` in the signed payload of the stranger's statement, led by tag 18 as `0xd8 0x12` | nothing published, and the route refuses it: `envelope_not_shortest_form` |
+| `flag/tag-in-another-statement-type-indefinite-array` | `H(D_AB)` in the signed payload of the stranger's statement, its outer array indefinite-length | nothing published, and the route refuses it: `envelope_not_shortest_form` |
+| `flag/tag-in-another-statement-type-unprotected-simple` | `H(D_AB)` in the signed payload of the stranger's statement, with `{-70000: true}` in the unprotected header, which the envelope admits | `flag:outside-key-2` attributed to the stranger, at the offset of `flag/tag-in-another-statement-type`, and the route accepts it |
+| `flag/tag-in-another-statement-type-chunked-payload` | `H(D_AB)` in the stranger's statement, its payload an indefinite-length byte string of two chunks | nothing published, and the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-another-statement-type-high-s` | `H(D_AB)` in the signed payload of the stranger's statement, its KS256 signature malleated to high s | `flag:outside-key-2` attributed to the stranger, and the route accepts it (it decodes strictly) |
 | `flag/tag-in-another-statement-type-v27`, `-v28` | `H(D_AB)` in the signed payload of the stranger's statement, its signature's last byte 27, and another with 28 | `flag:outside-key-2` attributed to the stranger, and the route accepts it |
 | `flag/tag-in-contract-signed-statement-attested` | `H(D_AB)` in a statement whose kid is a contract, signed with an owner's key; the case's `auditor` holds `kid_has_code` and an ERC-1271 attestation | `flag:outside-key-2` attributed to the contract, not to the owner the signature recovers to |
 | `flag/tag-in-contract-signed-statement-unattested` | the same, the `auditor` holding no attestation | `flag:outside-key-2` with no signer |
-| `flag/tag-in-another-statement-type-unprotected-not-a-map` | `H(D_AB)` in the stranger's statement, its unprotected header the integer `0` | nothing published: `envelope_malformed`; the route refuses it |
-| `flag/tag-in-another-statement-type-24-element-array` | `H(D_AB)` in the stranger's statement, in an outer array of 24 elements | nothing published: `envelope_malformed`; the route refuses it |
-| `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)` in the payload of a statement whose protected header is the integer `5` | nothing published: `protected_header_invalid`; the route refuses it; neither crashes |
+| `flag/tag-in-another-statement-type-unprotected-not-a-map` | `H(D_AB)` in the stranger's statement, its unprotected header the integer `0` | nothing published, and the route refuses it: `envelope_malformed` |
+| `flag/tag-in-another-statement-type-24-element-array` | `H(D_AB)` in the stranger's statement, in an outer array of 24 elements | nothing published, and the route refuses it: `envelope_malformed` |
+| `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)` in the payload of a statement whose protected header is the integer `5` | nothing published, and the route refuses it: `protected_header_invalid`; neither crashes |
 | `refuse/revocation-with-tag` | `H(D_AB)`, in a revocation statement's unprotected header | nothing published; the route refuses it |
 | `well-formed/D_AB-tag18` | `H(D_AB)`, in a tag-18 delegation statement | `well-formed`, at the offset of `well-formed/D_AB` |
 | `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header | nothing published; the route refuses it |
-| `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement's unprotected header, its outer array head not shortest | nothing published: `envelope_not_shortest_form`; the route refuses it |
+| `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement's unprotected header, its outer array head not shortest | nothing published, and the route refuses it: `envelope_not_shortest_form` |
 
 **`map_key_order`** is a map whose labels differ in encoded length (`1`,
 `100`, `-1`), with its bytes in bytewise order and in length-first order.

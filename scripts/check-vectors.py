@@ -1044,13 +1044,17 @@ def audit_publications(statement: bytes, auditor=None) -> dict:
 
 
 def route_check(statement: bytes) -> str:
-    """What a registration service does with a statement of these types: it strips tag 18, then
-    refuses a revocation or spend statement whose bytes, headers included, hold the delegation tag.
-    Bytes that hold the tag and do not decode strictly cannot be classified, so it refuses those too."""
+    """What a registration service does with a statement of these types. It applies admission's
+    strict envelope (ADR-0072 D2) and refuses what that refuses, for the envelope's reason. It then
+    classifies the statement by its content type, after one leading tag 18; the unprotected header is
+    not committed (D4), so nothing in it changes that. It refuses a revocation or spend statement
+    whose bytes, headers included, hold the delegation tag, and accepts anything else."""
     try:
-        statement_type = statement_type_of(parse_cose_sign1(statement))
-    except (ValueError, KeyError, IndexError, UnicodeDecodeError, RecursionError):
-        return "refused:tag-present" if DELEGATION_TAG in statement else "not-a-statement"
+        envelope = statement_envelope(statement)
+    except Refused as e:
+        return f"refused:{e.reason}"
+    content_type = envelope["protected_labels"].get(3)
+    statement_type = next((t for t, c in CONTENT_TYPES.items() if c == content_type), None)
     if statement_type in ("revocation", "spend") and DELEGATION_TAG in statement:
         return "refused:tag-present"
     return "accepted"
@@ -2613,8 +2617,11 @@ SELF_TEST_MUTATIONS = [
      lambda v: _set(_named(v["audit_cases"], "refuse/spend-with-tag")["expect"], route="accepted")),
     ("erc7710-statements.json", "a tag-18 spend statement's route",
      lambda v: _set(_named(v["audit_cases"], "refuse/spend-with-tag-tag18")["expect"], route="accepted")),
-    ("erc7710-statements.json", "an unreadable statement holding the tag, route",
-     lambda v: _set(_named(v["audit_cases"], "refuse/spend-with-tag-reencoded")["expect"], route="not-a-statement")),
+    ("erc7710-statements.json", "a statement the envelope refuses, routed as holding the tag",
+     lambda v: _set(_named(v["audit_cases"], "refuse/spend-with-tag-reencoded")["expect"], route="refused:tag-present")),
+    ("erc7710-statements.json", "an unprotected header changing the route",
+     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-unprotected-simple")["expect"],
+                    route="refused:tag-present")),
     ("erc7710-statements.json", "a spend naming a receipt without its leaf accepted",
      lambda v: _set(_named(v["refused_spends"], "spend/credits-wrong-receipt"), refused="chain")),
     ("erc7710-statements.json", "the receipt check dropped from a refused spend",

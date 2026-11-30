@@ -619,8 +619,9 @@ def statements_fixture():
                 "signer_hex": key.address.hex() if key else None}
 
     def refused(reason):
-        """A statement admission's strict envelope refuses (ADR-0072 D2): never registered, it publishes nothing."""
-        return {"envelope_reason": reason, "publications": []}
+        """A statement admission's strict envelope refuses (ADR-0072 D2): never registered, it publishes
+        nothing, and the route refuses it for the envelope's reason."""
+        return {"envelope_reason": reason, "publications": [], "route": f"refused:{reason}"}
 
     audit_cases = [
         {"name": "well-formed/D_AB-tag18", "rule": "1b",
@@ -681,38 +682,39 @@ def statements_fixture():
         {"name": "refuse/spend-with-tag-reencoded", "rule": "1a",
          "note": "the same spend statement with its outer array's head re-encoded longer than it needs: the KS256 "
                  "signature still verifies, but admission's strict envelope refuses it, so it is never registered "
-                 "and publishes nothing; it cannot be classified and carries the tag, so the route refuses it too",
+                 "and publishes nothing; the route refuses it for the envelope's reason, before it classifies it",
          "cose_sign1_hex": reencoded_spend.hex(),
-         "expect": dict(refused("envelope_not_shortest_form"), route="refused:tag-present")},
+         "expect": refused("envelope_not_shortest_form")},
         {"name": "flag/tag-in-another-statement-type-reencoded", "rule": "1b",
          "note": "the stranger's statement with its outer array's head written 0x98 0x04 for 0x84: the head is not "
                  "signed and the signature still verifies, but admission's strict envelope refuses it, so it is "
                  "never registered, never anchored, and publishes nothing, though the tag sits in the signed payload",
          "cose_sign1_hex": other_reencoded.hex(),
-         "expect": dict(refused("envelope_not_shortest_form"), route="refused:tag-present")},
+         "expect": refused("envelope_not_shortest_form")},
         {"name": "flag/tag-in-another-statement-type-tag18-long", "rule": "1b",
          "note": "the stranger's statement led by tag 18 written 0xd8 0x12, not 0xd2: the strict envelope refuses "
                  "the head, so the statement publishes nothing",
          "cose_sign1_hex": other_tag18_long.hex(),
-         "expect": dict(refused("envelope_not_shortest_form"), route="refused:tag-present")},
+         "expect": refused("envelope_not_shortest_form")},
         {"name": "flag/tag-in-another-statement-type-indefinite-array", "rule": "1b",
          "note": "the stranger's statement with its outer array written indefinite (0x9f ... 0xff): the strict "
                  "envelope refuses an indefinite length, so the statement publishes nothing",
          "cose_sign1_hex": other_indefinite_array.hex(),
-         "expect": dict(refused("envelope_not_shortest_form"), route="refused:tag-present")},
+         "expect": refused("envelope_not_shortest_form")},
         {"name": "flag/tag-in-another-statement-type-unprotected-simple", "rule": "1b",
          "note": "the stranger's statement with {-70000: true} in the unprotected header, a simple value anyone "
                  "holding the statement can add: the strict envelope admits it, its data-hash form is the "
-                 "stranger's statement's, and the tag in the signed payload is still the stranger's",
+                 "stranger's statement's, and the tag in the signed payload is still the stranger's; nothing in "
+                 "the unprotected header changes the statement's content type, so the route accepts it (D4)",
          "cose_sign1_hex": other_unprotected_true.hex(),
          # The unprotected header is not committed (D4): the data-hash form is the unmodified statement's.
          "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
-                    "route": "refused:tag-present"}},
+                    "route": "accepted"}},
         {"name": "flag/tag-in-another-statement-type-chunked-payload", "rule": "1b",
          "note": "the stranger's statement with its payload written as an indefinite-length byte string of two "
                  "chunks: the strict envelope refuses an indefinite length, so the statement publishes nothing",
          "cose_sign1_hex": other_chunked.hex(),
-         "expect": dict(refused("envelope_not_shortest_form"), route="refused:tag-present")},
+         "expect": refused("envelope_not_shortest_form")},
         {"name": "flag/tag-in-another-statement-type-high-s", "rule": "1b",
          "note": "the stranger's statement with its KS256 signature malleated to (r, n - s, recid ^ 1): it is "
                  "not low-s, so no verifier accepts it, but it still proves the stranger's key signed these "
@@ -756,13 +758,13 @@ def statements_fixture():
          "note": "the stranger's statement with the integer 0 as its unprotected header: the signature does not "
                  "cover it, but the strict envelope requires a map, so the statement publishes nothing",
          "cose_sign1_hex": other_unprotected_int.hex(),
-         "expect": dict(refused("envelope_malformed"), route="refused:tag-present")},
+         "expect": refused("envelope_malformed")},
         {"name": "flag/tag-in-another-statement-type-24-element-array", "rule": "1b",
          "note": "the stranger's statement in an outer array of 24 elements, the first four the COSE_Sign1 and "
                  "twenty more after them: the signature covers none of that, but the strict envelope requires "
                  "exactly four, so the statement publishes nothing",
          "cose_sign1_hex": other_long_array.hex(),
-         "expect": dict(refused("envelope_malformed"), route="refused:tag-present")},
+         "expect": refused("envelope_malformed")},
         {"name": "flag/tag-in-protected-header-running-into-unprotected", "rule": "1b",
          "note": "the stranger's statement whose protected header ends in TAG ‖ H[:31], the empty unprotected "
                  "header's 0xa0 being H's last byte, as it is in every data-hash form: the signer wrote every "
@@ -773,9 +775,9 @@ def statements_fixture():
                     "route": "accepted"}},
         {"name": "flag/tag-in-statement-with-protected-not-a-map", "rule": "1b",
          "note": "a statement whose protected header is the integer 5, not a map: the strict envelope refuses it, "
-                 "so it publishes nothing, and the route refuses it as unclassifiable; neither fails on the entry",
+                 "so it publishes nothing, and the route refuses it for the same reason; neither fails on the entry",
          "cose_sign1_hex": not_a_map.hex(),
-         "expect": dict(refused("protected_header_invalid"), route="refused:tag-present")},
+         "expect": refused("protected_header_invalid")},
     ]
     return {
         "version": 1,

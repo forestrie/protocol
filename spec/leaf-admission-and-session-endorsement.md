@@ -369,7 +369,10 @@ Four stages, in order:
 
 Inputs are the log root key as raw `x‖y` (the `grantData`, which the contract
 binds as the log's root), the registered entry bytes (tagged or untagged), and
-the receipt. The idtimestamp comes from the receipt's ts-leaf-data. Nothing
+the receipt. The idtimestamp comes from the receipt's ts-leaf-data. Where the
+verifier is also given a transparent statement with several receipts at `394`,
+the caller says whether a Forestrie registration service minted it
+([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4). Nothing
 else, and no network.
 
 A receipt that fails before the leaf is computed fails with a stable reason:

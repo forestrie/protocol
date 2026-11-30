@@ -30,7 +30,8 @@ say whose receipt it is.
 
 1. A Forestrie-Grant, and any artifact a Forestrie registration service
    mints, carries exactly one receipt at `394`. A verifier refuses any
-   other count with `receipt_count`.
+   other count with `receipt_count`. Whether a statement was minted is not
+   in its bytes: it is an input the caller gives the verifier.
 2. Any other transparent statement may carry several receipts at `394`.
    The verifier attributes by verification. It verifies each receipt
    under the trust root the caller holds (the first trust question of

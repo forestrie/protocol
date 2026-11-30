@@ -278,7 +278,9 @@ certificate at label `1000`, the receipt carries a copy at the same label.
 label `394`, an array of receipts, as RFC 9942 and RFC 9943 define. Label `396`
 appears only inside a receipt. For a Forestrie-Grant and for any artifact the
 operator mints, label `394` holds **exactly one** receipt, and a verifier
-refuses any other count with `receipt_count`. For any other transparent
+refuses any other count with `receipt_count`. Whether a statement was minted
+by a Forestrie registration service is not in its bytes: it is an input the
+caller gives the verifier (`minted`). For any other transparent
 statement, RFC 9942 allows label `394` to carry receipts from several
 transparency services, and the verifier attributes by verification
 ([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)). The
@@ -292,11 +294,13 @@ If none verifies, or more than one does, it refuses with `receipt_count`. A
 receipt's `kid` may order the attempts but decides nothing, and a receipt
 that does not verify is ignored.
 
-A verifier of a non-grant statement tries every receipt, because two
+A verifier of a statement that is neither a Forestrie-Grant nor declared
+minted by the caller tries every receipt, because two
 verifying is a refusal, so any order a `kid` suggests never changes a verdict.
 If none verifies, it refuses with `receipt_count` only, never with a failing
-receipt's own reason. For a Forestrie-Grant the count is checked first, and
-then its one receipt's own failure reason is reported.
+receipt's own reason. For a Forestrie-Grant, and for a statement the caller declares minted,
+the count is checked first, and then its one receipt's own failure reason
+is reported.
 
 Verification decomposes into three layers, which should be named separately
 because they fail for different reasons and carry different trust:
@@ -450,7 +454,7 @@ the rule is stated (§1.3 and §4 above).
 | Reason | Rule it enforces |
 |---|---|
 | `receipt_malformed` | A receipt of inclusion has an attached payload, more than one inclusion proof, the -00 `{1, 2}` map form, or a path element that is not 32 bytes (§4; ADR-0072 D10.1 to D10.3) |
-| `receipt_count` | Label `394` does not hold exactly one receipt on a Forestrie-Grant or an artifact a Forestrie registration service mints; or, on any other transparent statement, not exactly one receipt verifies under the caller's trust root (§4; [ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)) |
+| `receipt_count` | Label `394` does not hold exactly one receipt on a Forestrie-Grant or on a statement the caller declares minted by a Forestrie registration service; or, on any other transparent statement, not exactly one receipt verifies under the caller's trust root (§4; [ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)) |
 | `incomplete_tree_size` | A size is not a complete MMR size: a producer asked for a path against one, or a signed `tree-size-2` that is not complete (§1.2, §4; ADR-0072 D10.6) |
 | `size_not_uint` | `tree-size-2` is not a CBOR unsigned integer (§1.2) |
 | `label_type` | A protected-header label is neither an integer nor a text string (§1.3) |

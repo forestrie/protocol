@@ -386,10 +386,12 @@ def statements_fixture():
     st_ab_tagged, ab_tagged_bytes = delegation_statement(
         "delegation/D_AB-tag18", D_AB, KEYS["agent A statement key"], L_B, 2,
         {"description": "Agent B pays the registration fees of log L_B"},
-        bytes.fromhex("019a8f7a11000004"), tag18=True, mmr_index=8,
+        bytes.fromhex("019a8f7a11000003"), tag18=True, mmr_index=7,
         note="delegation/D_AB registered as a tag-18 COSE_Sign1: its entry-digest, the data-hash, is "
-             "delegation/D_AB's (ADR-0072 D2), so the publication's prefix and suffix are the same, and an "
-             "auditor, which scans the data-hash form, finds the publication at delegation/D_AB's offset",
+             "delegation/D_AB's (ADR-0072 D2), so it is the same entry, at delegation/D_AB's node index and "
+             "idtimestamp, as the queue holds one entry per statement per log (plan decision V22); the "
+             "publication's prefix and suffix are the same, and an auditor, which scans the data-hash form, "
+             "finds the publication at delegation/D_AB's offset",
     )
     a_stmt = KEYS["agent A statement key"]
     _, mismatch = delegation_statement(

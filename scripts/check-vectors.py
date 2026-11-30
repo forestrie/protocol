@@ -1324,6 +1324,15 @@ def check_delegated_spend_statements() -> int:
     keys = {k["label"]: bytes.fromhex(k["address_hex"]) for k in v["keys"]}
     for st in v["statements"] + v["refused_spends"]:
         bad += check_statement(name, st, hops, keys)
+    # One statement is one entry in a log (plan decision V22): a publication that repeats an
+    # entry-digest repeats the entry's node index and idtimestamp.
+    entries = {}
+    for st in v["statements"]:
+        pub = st.get("publication")
+        if pub and entries.setdefault(pub["entry_digest_hex"], pub["mmr_index"]) != pub["mmr_index"]:
+            print(f"{name}: statement {st['name']!r}: entry-digest {pub['entry_digest_hex']} is already "
+                  f"entry {entries[pub['entry_digest_hex']]}, not entry {pub['mmr_index']}")
+            bad += 1
     for neg in v["decode_negatives"]:
         try:
             sign1 = parse_cose_sign1(bytes.fromhex(neg["cose_sign1_hex"]))

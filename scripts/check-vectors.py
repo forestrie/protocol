@@ -2206,9 +2206,10 @@ def verify_inclusion(receipt: bytes, entry_digest: bytes, sealer) -> dict:
     return {"index": index, "idtimestamp": idtimestamp, "peak": peak}
 
 
-def verify_peak_receipt(receipt: bytes, peak: bytes, sealer) -> int:
+def verify_peak_receipt(receipt: bytes, peak: bytes, sealer, leaf_entry_digest: bytes = None) -> int:
     """D9: a peak receipt is a complete receipt of inclusion with an empty path, verified with the
-    generic primitive: the node value is the peak. Returns its index."""
+    generic primitive: the node value is the peak. A leaf peak carries the leaf's ts-leaf-data, which
+    must rebuild the peak from the leaf's entry-digest when that is given. Returns its index."""
     parts = receipt_parts(receipt)
     check_vds(parts["protected"], None)
     if parts["payload"] is not None:
@@ -2218,6 +2219,8 @@ def verify_peak_receipt(receipt: bytes, peak: bytes, sealer) -> int:
         raise Refused("receipt_malformed", "a peak receipt has an empty path")
     if bool(ts_leaf_data) != (index_height(index) == 0):
         raise Refused("receipt_malformed", "ts-leaf-data is present exactly for a leaf (D9, D10.1)")
+    if leaf_entry_digest is not None and ts_leaf_data and leaf_value(index, ts_leaf_data, leaf_entry_digest) != peak:
+        raise Refused("signature_invalid", "the ts-leaf-data does not rebuild the peak from the leaf's entry-digest")
     if not es256_verify(sealer, sig_structure(parts["protected_bytes"], peak), parts["signature"]):
         raise Refused("signature_invalid")
     return index
@@ -2478,11 +2481,16 @@ def check_mmr_profile_01() -> int:
     except (Refused, ValueError, KeyError, TypeError) as e:
         problem("checkpoint", cp, str(e))
     for row, peak_index, peak in zip(v["peak_receipts"], peaks(len(nodes) - 1), accumulator):
-        got = _verdict(lambda: {"index": verify_peak_receipt(bytes.fromhex(row["receipt_hex"]), peak, sealer)})
+        leaf = next((e for e in log["entries"] if e["mmr_index"] == peak_index), None)
+        got = _verdict(lambda: {"index": verify_peak_receipt(bytes.fromhex(row["receipt_hex"]), peak, sealer,
+                                                             leaf and entry_digest_of(leaf))})
         if got != {"result": "accept", "index": peak_index} or row["peak_index"] != peak_index or row["peak_hex"] != peak.hex():
             problem("peak_receipts", row, f"does not verify as the receipt of peak {peak_index}: {got}")
     if len(v["peak_receipts"]) != len(accumulator):
         problem("peak_receipts", {}, "one per accumulator peak")
+    row = _named(v["inclusion_receipts"], "accept/statement-at-10-peak-receipt")
+    if row["receipt_hex"] != next(p["receipt_hex"] for p in v["peak_receipts"] if p["peak_index"] == 10):
+        problem("inclusion_receipts", row, "is not the peak receipt of peak 10")
 
     for row in v["inclusion_receipts"]:
         got = _verdict(lambda: {"peak_hex": verify_inclusion(bytes.fromhex(row["receipt_hex"]), entry_digest_of(row["entry"]), sealer)["peak"].hex()})
@@ -2536,6 +2544,20 @@ def _interior_peak_with_ts_leaf_data(v):
     cp["receipt_hex"] = cp["receipt_hex"].replace(f"58{len(old) // 2:02x}{old}", f"58{len(new) // 2:02x}{new}")
 
 
+def _leaf_peak_with_another_idtimestamp(v):
+    """Give the receipt of leaf peak 10 the idtimestamp of leaf 8, in the peak receipts, the checkpoint
+    that carries them and the inclusion row that reuses it. The signature is over the peak, so nothing
+    else changes."""
+    row = _named(v["peak_receipts"], "peak/10")
+    old = row["receipt_hex"]
+    new = old.replace("01019ad40000000006", "01019ad40000000005")
+    assert new != old
+    row["receipt_hex"] = new
+    cp = v["checkpoint"]
+    cp["receipt_hex"] = cp["receipt_hex"].replace(old, new)
+    _named(v["inclusion_receipts"], "accept/statement-at-10-peak-receipt")["receipt_hex"] = new
+
+
 def _resigned_statement(v):
     """Flip a byte of a statement's signature, and give the row the entry-digest of the changed bytes, so
     only the signature is wrong."""
@@ -2559,6 +2581,7 @@ def _scanned_as_registered(v, name, signer_hex=None):
 # the checker to report at least one problem for every one of them.
 SELF_TEST_MUTATIONS = [
     ("mmr-profile-01.json", "a peak receipt of an interior node carrying ts-leaf-data", _interior_peak_with_ts_leaf_data),
+    ("mmr-profile-01.json", "a leaf peak receipt carrying another idtimestamp", _leaf_peak_with_another_idtimestamp),
     ("mmr-profile-01.json", "a minted artifact with two receipts admitted",
      lambda v: _set(_named(v["transparent_statements"], "reject/statement-minted-two-receipts"), minted=False)),
     ("mmr-profile-01.json", "a statement signature that does not verify, its digest recomputed", _resigned_statement),

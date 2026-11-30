@@ -158,7 +158,10 @@ In `transparent_statements`, receipts are attributed by the rule of
 protocol ADR-0073 (amends ADR-0072 D5), which arrives with the
 specification PR. A Forestrie-Grant, and any artifact a Forestrie
 registration service mints, carries exactly one receipt at 394, and any
-other count is refused with `receipt_count`. Any other transparent
+other count is refused with `receipt_count`. A `statement` row says which
+rule applies with `minted`: `true` for an artifact a Forestrie registration
+service minted, `false` for a third-party statement. A grant row is always
+minted. Any other transparent
 statement may carry several receipts at 394. The verifier verifies each
 under the trust root it holds, and exactly one must verify: none, or more
 than one, is refused with `receipt_count`. Receipts that do not verify are
@@ -171,6 +174,7 @@ but decides nothing.
 | `accept/statement-foreign-receipt-with-sealer-kid` | another service's receipt that carries the Forestrie sealer's `kid`, with the Forestrie receipt's header, proof and peak but its own signature, beside the Forestrie receipt: a verifier that picks by `kid` fails it |
 | `reject/statement-foreign-receipt-only` | another service's receipt alone: none verifies |
 | `reject/statement-two-receipts-verify` | two receipts from the trusted sealer, the second without a `kid`: a verifier that stops at the first receipt that verifies, or picks by `kid`, fails it |
+| `reject/statement-minted-two-receipts` | an artifact a Forestrie registration service minted (`minted: true`), with the Forestrie receipt and another service's: exactly one verifies, which a third-party statement would accept, but a minted artifact carries exactly one receipt |
 | `reject/grant-two-receipts` | a Forestrie-Grant with a second receipt beside its own |
 
 Protected-header conformance (D6 and D7: bytewise order, text-string

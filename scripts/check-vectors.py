@@ -2256,9 +2256,10 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
         receipts = unprotected.get(LABEL_RECEIPTS)
         if not isinstance(receipts, list) or not receipts or not all(isinstance(r, bytes) for r in receipts):
             raise Refused("receipt_count", "no receipts at 394")
-        if row["kind"] == "grant":
+        if row["kind"] == "grant" or row.get("minted"):
             if len(receipts) != 1:
-                raise Refused("receipt_count", f"{len(receipts)} receipts on a Forestrie-Grant")
+                raise Refused("receipt_count", f"{len(receipts)} receipts on a Forestrie-minted artifact")
+        if row["kind"] == "grant":
             grant = cbor_decode(bytes(unprotected[LABEL_GRANT]))
             entry_digest = hashlib.sha256(
                 bytes(grant[1]) + pad_grant32(bytes(grant[3])) + u64_be(grant[4]) + u64_be(grant[5])
@@ -2271,6 +2272,9 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
             signature = envelope["signature"][len(envelope["signature"]) - _bstr_len(envelope["signature"]):]
             if not es256_verify(es256_key(keys["grant_owner"]), sig_structure(protected, payload), signature):
                 raise Refused("signature_invalid", "the owner's signature does not verify over the payload")
+            chosen = 0
+        elif row.get("minted"):
+            entry_digest = hashlib.sha256(data_hash_input(envelope)).digest()
             chosen = 0
         else:
             entry_digest = hashlib.sha256(data_hash_input(envelope)).digest()
@@ -2555,6 +2559,8 @@ def _scanned_as_registered(v, name, signer_hex=None):
 # the checker to report at least one problem for every one of them.
 SELF_TEST_MUTATIONS = [
     ("mmr-profile-01.json", "a peak receipt of an interior node carrying ts-leaf-data", _interior_peak_with_ts_leaf_data),
+    ("mmr-profile-01.json", "a minted artifact with two receipts admitted",
+     lambda v: _set(_named(v["transparent_statements"], "reject/statement-minted-two-receipts"), minted=False)),
     ("mmr-profile-01.json", "a statement signature that does not verify, its digest recomputed", _resigned_statement),
     ("mmr-profile-01.json", "a leaf's entry-digest",
      lambda v: _set(v["log"]["entries"][1], entry_digest_hex=_flip(v["log"]["entries"][1]["entry_digest_hex"]))),

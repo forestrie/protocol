@@ -433,6 +433,12 @@ def fixture():
          reject("receipt_count"),
          "two receipts of the statement at index 3, both signed by the trusted sealer, the second without a kid: "
          "both verify under the trust root, and exactly one must (ADR-0073)"),
+        ("reject/statement-minted-two-receipts", "statement", transparent([s3_receipt, foreign]),
+         reject("receipt_count"),
+         "the statement at index 3 as an artifact a Forestrie registration service minted, carrying the "
+         "Forestrie receipt and another service's: a minted artifact carries exactly one receipt, so it is "
+         "refused although exactly one receipt verifies, which would accept it were it a third-party "
+         "statement (ADR-0073 points 1 and 2)"),
         ("accept/grant-one-receipt", "grant", grant_artifact([grant_receipt]),
          accept(receipt_index=0, entry_digest_hex=by_index[0]["entry_digest_hex"]),
          "a Forestrie-Grant: the grant's payload form at -65538, its one receipt at 394, no -65537; the "
@@ -498,9 +504,16 @@ def fixture():
                                for n, e, r, x, note in inclusion],
         "inclusion_paths": inclusion_paths,
         "path_bounds": path_bounds,
-        "transparent_statements": [{"name": n, "kind": k, "transparent_statement_hex": b.hex(), "expect": x, "note": note}
+        "transparent_statements": [dict({"name": n, "kind": k},
+                                        **({"minted": n in MINTED_STATEMENTS} if k == "statement" else {}),
+                                        transparent_statement_hex=b.hex(), expect=x, note=note)
                                    for n, k, b, x, note in transparent_statements],
     }
+
+
+# Statement rows that model an artifact a Forestrie registration service minted (ADR-0073 point 1): it
+# carries exactly one receipt. Every other statement row models a third-party statement (point 2).
+MINTED_STATEMENTS = {"reject/statement-minted-two-receipts"}
 
 
 def leaf_vectors():

@@ -2228,12 +2228,14 @@ def entry_digest_of(entry: dict) -> bytes:
 
 
 def transparent_statement_verdict(row: dict, keys: dict) -> dict:
-    """D5: receipts ride at 394 as an array. A Forestrie-Grant carries exactly one; for any other
-    transparent statement the verifier picks out the receipt its trusted sealer key id names. The
-    entry-digest comes from the artifact: D2's data-hash, which replaces the unprotected header,
-    for a statement; the inner hash of the grant at -65538 for a grant (D3), which must equal the
-    payload the grant owner signed."""
-    sealer, kid = es256_key(keys["sealer"]), bytes.fromhex(keys["sealer"]["kid_hex"])
+    """D5: receipts ride at 394 as an array, attributed as ADR-0073 (amending D5) rules. A
+    Forestrie-Grant, and any artifact a Forestrie registration service mints, carries exactly one.
+    Any other transparent statement may carry several: the verifier verifies each under the trust
+    root it holds, and exactly one must verify. Receipts that do not verify are ignored, and a
+    receipt's kid decides nothing. The entry-digest comes from the artifact: D2's data-hash, which
+    replaces the unprotected header, for a statement; the inner hash of the grant at -65538 for a
+    grant (D3), which must equal the payload the grant owner signed."""
+    sealer = es256_key(keys["sealer"])
     try:
         data = bytes.fromhex(row["transparent_statement_hex"])
         envelope = statement_envelope(data)
@@ -2259,21 +2261,22 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
             chosen = 0
         else:
             entry_digest = hashlib.sha256(data_hash_input(envelope)).digest()
-            ours = [i for i, r in enumerate(receipts) if _receipt_kid(bytes(r)) == kid]
-            if len(ours) != 1:
-                raise Refused("receipt_count", "no single receipt from the trusted sealer")
-            chosen = ours[0]
+            verified = [i for i, r in enumerate(receipts) if _verifies(bytes(r), entry_digest, sealer)]
+            if len(verified) != 1:
+                raise Refused("receipt_count", f"{len(verified)} of {len(receipts)} receipts verify under the trust root")
+            chosen = verified[0]
         verify_inclusion(bytes(receipts[chosen]), entry_digest, sealer)
         return {"result": "accept", "receipt_index": chosen, "entry_digest_hex": entry_digest.hex()}
     except Refused as e:
         return {"result": "reject", "reason": e.reason}
 
 
-def _receipt_kid(receipt: bytes):
+def _verifies(receipt: bytes, entry_digest: bytes, sealer) -> bool:
     try:
-        return receipt_parts(receipt)["protected"].get(LABEL_KID)
+        verify_inclusion(receipt, entry_digest, sealer)
+        return True
     except Refused:
-        return None
+        return False
 
 
 def es256_key(k: dict):

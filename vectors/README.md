@@ -131,7 +131,7 @@ error type.
 | `inclusion_receipts` | verify the receipt for the `entry` as a Forestrie verifier does, with the entry-digest computed from the entry, never taken from the receipt (D10.5) |
 | `inclusion_paths` | as a producer, compute the path of `index` in the tree of `tree_size` nodes, refused when that size is not complete (D10.6) |
 | `path_bounds` | as a generic verifier, check `index_height(index) + len(path) ≤ 62` (D10.4), then compute the root |
-| `transparent_statements` | take the receipts at 394 (D5), choose one, recover the entry-digest from the artifact, and verify |
+| `transparent_statements` | take the receipts at 394 (D5), recover the entry-digest from the artifact, and attribute the statement by verifying its receipts (ADR-0073, below) |
 
 | Reason | Where | Meaning |
 |---|---|---|
@@ -145,7 +145,7 @@ error type.
 | `vds_unsupported` | `inclusion_receipts` | `vds` absent, or not 3 (D7) |
 | `receipt_malformed` | `inclusion_receipts` | an attached payload, or one that is not nil (D10.2), more than one inclusion proof (D10.3), the -00 `{1, 2}` map form (D10.1), or a path element that is not 32 bytes |
 | `signature_invalid` | `inclusion_receipts`, `transparent_statements` | the signature does not verify over the peak the proof and the entry imply, as with tampered ts-leaf-data or another entry; or a Forestrie-Grant's owner signature does not verify over its payload |
-| `receipt_count` | `transparent_statements` | a Forestrie-Grant that does not carry exactly one receipt (D5) |
+| `receipt_count` | `transparent_statements` | a Forestrie-Grant that does not carry exactly one receipt; any other transparent statement on which no receipt, or more than one, verifies under the trust root (ADR-0073) |
 | `grant_payload_mismatch` | `transparent_statements` | a Forestrie-Grant whose `-65538` fields do not hash to its signed payload; the fields sit in the unsigned header and carry log authority, so a verifier recomputes the inner hash from them (D3) |
 
 Under D2, an untagged statement and its tagged form give one entry-digest,
@@ -154,21 +154,24 @@ is not committed (D4); a nil payload (`f6`) and an empty one (`40`) give
 different digests. A protected header whose keys are out of order is
 admitted and hashed as submitted.
 
-In `transparent_statements`, a Forestrie-Grant carries exactly one
-receipt (D5). A transparent statement that is neither a Forestrie-Grant
-nor an artifact canopy mints may carry another service's receipt beside
-Forestrie's, and its verifier picks out the receipt whose `kid` is its
-trusted sealer's. The other service's receipt comes first, so a verifier
-that takes the first receipt fails that vector.
+In `transparent_statements`, receipts are attributed by the rule of
+protocol ADR-0073 (amends ADR-0072 D5), which arrives with the
+specification PR. A Forestrie-Grant, and any artifact a Forestrie
+registration service mints, carries exactly one receipt at 394, and any
+other count is refused with `receipt_count`. Any other transparent
+statement may carry several receipts at 394. The verifier verifies each
+under the trust root it holds, and exactly one must verify: none, or more
+than one, is refused with `receipt_count`. Receipts that do not verify are
+ignored, whatever their faults. A receipt's `kid` may order the attempts
+but decides nothing.
 
-**Pending the specification.** The `accept/statement-foreign-receipt-first`
-row, and the selection of a receipt by `kid`, are an owner ruling of
-2026-11-30 that has not yet landed in the protocol specification.
-ADR-0072 D5 says only that a Forestrie artifact carries exactly one
-receipt. Until the specification states the rule, implementations should
-not treat that row as settled. Nothing pins what happens when no receipt,
-or more than one, matches the trusted `kid` on such a statement: the
-reference checker answers `receipt_count`, and no vector holds it.
+| Row | What it pins |
+|---|---|
+| `accept/statement-foreign-receipt-first` | another service's receipt first, the Forestrie receipt second: a verifier that takes the first receipt fails it |
+| `accept/statement-foreign-receipt-with-sealer-kid` | another service's receipt that carries the Forestrie sealer's `kid`, with the Forestrie receipt's header, proof and peak but its own signature, beside the Forestrie receipt: a verifier that picks by `kid` fails it |
+| `reject/statement-foreign-receipt-only` | another service's receipt alone: none verifies |
+| `reject/statement-two-receipts-verify` | two receipts from the trusted sealer, the second without a `kid`: a verifier that stops at the first receipt that verifies, or picks by `kid`, fails it |
+| `reject/grant-two-receipts` | a Forestrie-Grant with a second receipt beside its own |
 
 Protected-header conformance (D6 and D7: bytewise order, text-string
 labels, the deep skip at nesting depth 16 and 17, `crit` and `vds`) is

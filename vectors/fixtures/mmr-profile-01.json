@@ -1221,7 +1221,38 @@
         "receipt_index": 1,
         "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
       },
-      "note": "another service's receipt (vds 2, its own key id) first, the Forestrie receipt second: a verifier of a transparent statement that is neither a Forestrie-Grant nor minted by canopy picks out the receipt whose kid is its trusted sealer's. Pending the specification: ADR-0072 D5 says a Forestrie artifact carries exactly one receipt, and the rule for other statements is not yet in the specification"
+      "note": "another service's receipt (vds 2, its own key id) first, the Forestrie receipt second: a statement that is neither a Forestrie-Grant nor minted by a Forestrie registration service may carry several receipts; the verifier verifies each under the trust root it holds, exactly one must verify, and receipts that do not verify are ignored (ADR-0073, amending ADR-0072 D5)"
+    },
+    {
+      "name": "accept/statement-foreign-receipt-with-sealer-kid",
+      "kind": "statement",
+      "transparent_statement_hex": "d28455a2012604502e84ff5d1dacc5b30127287b10d7733fa119018a8258bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f6584033a72d047816049a09906da975a9d5c8348926e903c257ecec28754a330e0d2c70e7ddf8560b75750ec068d9bf1b11aabaab84757ecd49354ec5a1f0abdc229858bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c452614b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+      "expect": {
+        "result": "accept",
+        "receipt_index": 1,
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "note": "another service's receipt carrying the Forestrie sealer's kid, with the protected header, proof and peak of the Forestrie receipt but signed by its own key, first; the Forestrie receipt second: the kid decides nothing, the first does not verify under the trust root and is ignored (ADR-0073)"
+    },
+    {
+      "name": "reject/statement-foreign-receipt-only",
+      "kind": "statement",
+      "transparent_statement_hex": "d28455a2012604502e84ff5d1dacc5b30127287b10d7733fa119018a81586bd2845819a301260450a339fd2f7e73c1acad4b63bcbbbe257419018b02a119018ca1208143820080f65840e0ef1fe44e22b90849f42a92e210cadd46715a8b6820dc1f5dd3e020d6c00b921448fc605a88526130c3bb47239a69b7e3a07b91791d0b5cf9d519148c7b95534b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_count"
+      },
+      "note": "another service's receipt alone: no receipt verifies under the trust root (ADR-0073)"
+    },
+    {
+      "name": "reject/statement-two-receipts-verify",
+      "kind": "statement",
+      "transparent_statement_hex": "d28455a2012604502e84ff5d1dacc5b30127287b10d7733fa119018a8258bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c4526158a7d28447a2012619018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f65840601fd714bec3dfc9cd2febb3f756dc58da309818969a7abf8b103237054e82cf2184901ba55c1f19b3c2a0ed7ac9bf87e492a61f15f5e8c8e9b7addee747fe004b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_count"
+      },
+      "note": "two receipts of the statement at index 3, both signed by the trusted sealer, the second without a kid: both verify under the trust root, and exactly one must (ADR-0073)"
     },
     {
       "name": "accept/grant-one-receipt",
@@ -1242,7 +1273,7 @@
         "result": "reject",
         "reason": "receipt_count"
       },
-      "note": "a Forestrie-Grant carrying a second receipt: a Forestrie-Grant carries exactly one (D5)"
+      "note": "a Forestrie-Grant carrying a second receipt: a Forestrie-Grant carries exactly one (D5, ADR-0073)"
     },
     {
       "name": "reject/grant-fields-substituted",

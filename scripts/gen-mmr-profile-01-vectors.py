@@ -377,12 +377,18 @@ def fixture():
         path_bounds.append({"name": f"index-{i}-path-{k}", "index": i, "height_plus_path": cv.index_height(i) + k,
                             "node_hex": nodes[i].hex(), "path_hex": [x.hex() for x in siblings[:k]], "expect": exp})
 
-    # D5: receipts at 394.
+    # D5: receipts at 394, attributed by verification (ADR-0073, amending D5).
     s3_receipt = bytes.fromhex(mint(3))
     foreign_protected = enc({1: cv.ES256_ALG, 4: FOREIGN.kid, 395: 2})
     foreign_peak = hashlib.sha256((LABEL_PREFIX + "another service's root").encode()).digest()
     foreign = TAG18 + b"\x84" + enc(foreign_protected) + enc({396: {-1: [enc([0, []])]}}) + NIL + enc(
         FOREIGN.sign(cv.sig_structure(foreign_protected, foreign_peak)))
+    # Another service's receipt naming the Forestrie sealer's kid: s3's protected header, proof and peak,
+    # signed by another key, so only its signature tells it apart.
+    sealer_kid_foreign = receipt(ph, [proof(3, path3, s3_ts)], FOREIGN.sign(cv.sig_structure(ph, nodes[6])))
+    # A second receipt of s3 from the trusted sealer, its protected header without a kid.
+    nokid = peak_receipt_protected(kid=False)
+    s3_receipt_nokid = receipt(nokid, [proof(3, path3, s3_ts)], SEALER.sign(cv.sig_structure(nokid, nodes[6])))
     s3_signed = cv.statement_envelope(s3_bytes)
 
     def transparent(receipts):
@@ -411,16 +417,28 @@ def fixture():
          "replaces the unprotected header (D2)"),
         ("accept/statement-foreign-receipt-first", "statement", transparent([foreign, s3_receipt]),
          accept(receipt_index=1, entry_digest_hex=s3["entry_digest_hex"]),
-         "another service's receipt (vds 2, its own key id) first, the Forestrie receipt second: a verifier of a "
-         "transparent statement that is neither a Forestrie-Grant nor minted by canopy picks out the receipt "
-         "whose kid is its trusted sealer's. Pending the specification: ADR-0072 D5 says a Forestrie artifact "
-         "carries exactly one receipt, and the rule for other statements is not yet in the specification"),
+         "another service's receipt (vds 2, its own key id) first, the Forestrie receipt second: a statement "
+         "that is neither a Forestrie-Grant nor minted by a Forestrie registration service may carry several "
+         "receipts; the verifier verifies each under the trust root it holds, exactly one must verify, and "
+         "receipts that do not verify are ignored (ADR-0073, amending ADR-0072 D5)"),
+        ("accept/statement-foreign-receipt-with-sealer-kid", "statement",
+         transparent([sealer_kid_foreign, s3_receipt]),
+         accept(receipt_index=1, entry_digest_hex=s3["entry_digest_hex"]),
+         "another service's receipt carrying the Forestrie sealer's kid, with the protected header, proof and "
+         "peak of the Forestrie receipt but signed by its own key, first; the Forestrie receipt second: the kid "
+         "decides nothing, the first does not verify under the trust root and is ignored (ADR-0073)"),
+        ("reject/statement-foreign-receipt-only", "statement", transparent([foreign]), reject("receipt_count"),
+         "another service's receipt alone: no receipt verifies under the trust root (ADR-0073)"),
+        ("reject/statement-two-receipts-verify", "statement", transparent([s3_receipt, s3_receipt_nokid]),
+         reject("receipt_count"),
+         "two receipts of the statement at index 3, both signed by the trusted sealer, the second without a kid: "
+         "both verify under the trust root, and exactly one must (ADR-0073)"),
         ("accept/grant-one-receipt", "grant", grant_artifact([grant_receipt]),
          accept(receipt_index=0, entry_digest_hex=by_index[0]["entry_digest_hex"]),
          "a Forestrie-Grant: the grant's payload form at -65538, its one receipt at 394, no -65537; the "
          "entry-digest is the inner hash (D3)"),
         ("reject/grant-two-receipts", "grant", grant_artifact([grant_receipt, foreign]), reject("receipt_count"),
-         "a Forestrie-Grant carrying a second receipt: a Forestrie-Grant carries exactly one (D5)"),
+         "a Forestrie-Grant carrying a second receipt: a Forestrie-Grant carries exactly one (D5, ADR-0073)"),
         ("reject/grant-fields-substituted", "grant", grant_artifact([grant_receipt], grant=substituted),
          reject("grant_payload_mismatch"),
          "the -65538 fields changed (max_height 1001), the payload, owner signature and receipt as they were: the "

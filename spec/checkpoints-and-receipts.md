@@ -268,11 +268,20 @@ certificate at label `1000`, the receipt carries a copy at the same label.
 **At label 394.** A Forestrie transparent statement carries its receipts at
 label `394`, an array of receipts, as RFC 9942 and RFC 9943 define. Label `396`
 appears only inside a receipt. For a Forestrie-Grant and for any artifact the
-operator mints, label `394` holds **exactly one** receipt, and a grant
-verifier refuses two. A verifier of any other transparent statement meets
-what RFC 9942 allows: label `394` may carry receipts from several
-transparency services. It picks out the Forestrie receipt among them by its
-protected header, and ignores a receipt it cannot attribute.
+operator mints, label `394` holds **exactly one** receipt, and a verifier
+refuses any other count with `receipt_count`. For any other transparent
+statement, RFC 9942 allows label `394` to carry receipts from several
+transparency services, and the verifier attributes by verification
+([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)). The
+protected header cannot attribute a receipt: it is `{1, 4, 395}`, nothing in
+it names the log, vds `3` is shared by every -01 MMR log, and under a
+delegated sealer the `kid` resolves only through the unprotected label-`1000`
+certificate. So the verifier verifies each receipt under the trust root the
+caller holds (layer A below, the first trust question of
+[rules/platform.md](../rules/platform.md) P3), and exactly one must verify.
+If none verifies, or more than one does, it refuses with `receipt_count`. A
+receipt's `kid` may order the attempts but decides nothing, and a receipt
+that does not verify is ignored.
 
 Verification decomposes into three layers, which should be named separately
 because they fail for different reasons and carry different trust:

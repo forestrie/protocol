@@ -135,7 +135,8 @@ carries it, committed in the leaf as ts-leaf-data
 `-65537`, which carried it, is retired and its number is not reassigned.
 
 A Forestrie-Grant carries exactly one receipt at `394`, and a grant verifier
-refuses two. This is why a sealed grant is **self-authenticating**: it carries
+refuses any other count with `receipt_count`
+([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)). This is why a sealed grant is **self-authenticating**: it carries
 its own proof, so a verifier needs nothing from the operator to check it.
 
 **A grant is an "other application" entry.** In the vocabulary of

@@ -87,6 +87,10 @@ implementation.
 |---|---|---|
 | `vectors/fixtures/leaf_vectors.json`, `grant_vectors.json` | grant fields with the exact CBOR and the digests they must produce | the grant wire map and the leaf commitment, in every language |
 | `vectors/fixtures/grant_vectors_negative.json` | grant maps a decoder must refuse | that the retired keys stay retired |
+| -01 leaf values | the leaf at several node indexes, each with its node index, 9-byte ts-leaf-data and entry-digest; tagged and untagged forms of one statement, and statements differing only in their unprotected header, each giving one entry-digest; a nil payload against an empty one; a grant's inner hash; the profile draft's known answers | the leaf `SHA-256(0x00 ‖ be8(index + 1) ‖ SHA-256(ts-leaf-data) ‖ entry-digest)` and the data-hash, in every language |
+| -01 admission envelopes | statements the strict envelope accepts and refuses, each with its stable reason | `envelope_not_shortest_form`, `envelope_malformed`, `protected_header_invalid` and `webauthn_entry_unsupported` of [leaf admission](spec/leaf-admission-and-session-endorsement.md) §5.5 |
+| -01 inclusion proofs | the array form, ts-leaf-data refusals, the bound of 62 at 62 and 63, an attached payload, two proofs, the map form, an incomplete size, a short path element; complete peak receipts; receipts at label 394 | the receipt of inclusion of [checkpoints and receipts](spec/checkpoints-and-receipts.md) §4, and `ts_leaf_data_unsupported` and `path_too_long` |
+| -01 protected headers | bytewise key order with text-string labels, the deep skip of an unread label at nesting depth 16 and 17, `crit`, and `vds` | the header rules of [checkpoints and receipts](spec/checkpoints-and-receipts.md) §1.3, and `vds_unsupported` and `vds_mismatch` |
 | `vectors/fixtures/checkpoint-receipt-kat39.json` | a 39-node tree, every consistency pair, rejected proof shapes, protected-header classes, signed receipts of consistency | the consistency fold and the checkpoint signature rules of [checkpoints and receipts](spec/checkpoints-and-receipts.md) §1.3 |
 | `vectors/fixtures/erc7710-leaf-salt-v1.json` | receipts of delegated payments and what each binds | which delegation binds a payment under `erc7710-leaf-salt/v1`, the `Transfer` it pairs with, and the request it pays |
 | `vectors/fixtures/payment-nonce.json` | purposes, payers and the nonces they give | the one nonce every payer and registration service derive for a grant, an onboarding or a credit purchase |
@@ -129,7 +133,8 @@ sha256sum -c vectors/SHA256SUMS
   contract that anchors checkpoints.
 
 The receipt and proof profile is specified in
-[draft-bryce-cose-receipts-mmr-profile](https://datatracker.ietf.org/doc/draft-bryce-cose-receipts-mmr-profile/).
+[draft-ietf-scitt-receipts-mmr-profile-01](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01),
+adopted by [ADR-0072](adr/adr-0072-mmr-profile-01-adoption.md).
 
 ## Licence
 

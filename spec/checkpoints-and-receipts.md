@@ -2,6 +2,11 @@
 
 **Audience:** implementers of a Forestrie verifier, and anyone assessing what
 can be checked without contacting the operator.
+**Profile:** [draft-ietf-scitt-receipts-mmr-profile-01](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01)
+("-01"), with [RFC 9942](https://www.rfc-editor.org/rfc/rfc9942.html) (COSE
+receipts) and [RFC 9943](https://www.rfc-editor.org/rfc/rfc9943.html) (SCITT
+architecture). Decision:
+[ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md).
 **Related:** [receipt-trust-model.md](./receipt-trust-model.md)
 (questions 1 and 2),
 [label-registry.md](./label-registry.md),
@@ -13,9 +18,9 @@ can be checked without contacting the operator.
 A **checkpoint** is the log's signed commitment to its own state. A **receipt**
 is a proof that one entry sits inside a checkpointed state. In Forestrie these
 are the same kind of object: the sealed checkpoint *is* a consistency receipt
-in the shape of the COSE receipts MMR profile, publishable directly as contract
-calldata, with no bespoke sibling format. §4.2 states where the shape departs
-from the published RFC.
+in the shape of the COSE receipts MMR profile (draft -01), publishable
+directly as contract calldata, with no bespoke sibling format. §4.2 lists the
+departures that remain.
 
 The property that matters most here is not the format — it is that a
 checkpoint carries enough pre-signed material for **anyone holding public data
@@ -31,7 +36,7 @@ under `vectors/golden/burial/` are untagged.
 
 | Part | Contents |
 |---|---|
-| Protected header | `1` algorithm, `395` verifiable data structure (value `3` = the MMR consistency profile), `-65933` `tree-size-2` — the signed size, required. Deterministic CBOR, canonical key order (§1.3) |
+| Protected header | `1` algorithm, `395` verifiable data structure (value `3` = the MMR consistency profile), `-65933` `tree-size-2` — the signed size, required. Deterministic CBOR, bytewise key order (§1.3) |
 | Unprotected header | `396` proofs map, plus the private-use labels below |
 | Payload | **Detached** — the raw concatenation of the accumulator peaks for `tree-size-2`, in descending height order |
 | Signature | By the delegated sealing key, or by the root key when the owner seals directly |
@@ -99,20 +104,47 @@ the base. Every verifier of a consistency proof, on-chain or off, MUST:
 3. require `tree-size-2` to be a complete MMR size;
 4. require each origin peak's path to have exactly the length the two sizes
    imply, and every origin peak below the split to prove the same root; the
-   number of proven roots and of right peaks is then fixed by the sizes.
+   number of proven roots and of right peaks is then fixed by the sizes;
+5. require `vds` (395) to be present and to equal the value it trusts. A
+   verifier that starts from the empty tree takes the value from the header,
+   and that value is thereafter part of its trusted state. A missing or
+   unsupported value fails with `vds_unsupported`, a mismatch with
+   `vds_mismatch`. The contract compares with a compiled constant.
 
 The reference fold is univocity's `consistentRootsForSizes`; the Go and
 TypeScript verifiers port it line for line against one set of vectors.
 
-The protected header is deterministic CBOR as the profile draft requires
-(RFC 8949 §4.2.1: shortest-form arguments, definite lengths, keys in
-canonical order, no duplicate keys, no tags, the map consuming the whole
-header, integer keys only), and univocity rejects anything else. A label a
-verifier does not read may carry an integer, a byte string, a valid-UTF-8
-text string, `false`, `true`, `null` or a shortest-form float, and the
-verifier skips it; any other value type under an unread label (a container,
-a tag, `undefined`, a wider-than-needed float) is rejected everywhere
-(ADR-0066 D9). The sealer emits `{1: alg, 395: 3, -65933: tree-size-2}`.
+The protected header of every receipt, of inclusion or consistency, is core
+deterministic CBOR as -01 requires (RFC 8949 §4.2.1): shortest-form
+arguments, definite lengths, map keys in bytewise lexicographic order of
+their encodings, no duplicate keys, and the map occupying the whole protected
+byte string. A label is an integer or a text string, and an integer label
+outside int64 is rejected. The sealer emits
+`{1: alg, 395: 3, -65933: tree-size-2}`, and univocity rejects anything
+else it cannot read as such a header.
+
+**Unread labels are skipped whatever their value.** A verifier skips a label
+it does not read, but checks the value at every depth against the same
+rules as the rest of the header:
+
+- shortest-form heads and definite lengths;
+- map keys strictly increasing in bytewise order, so no duplicates;
+- text strings that are valid UTF-8;
+- floats in the shortest form that preserves the value, and NaN only as
+  `f9 7e00`;
+- any tag number in shortest form, with its content checked as an item (a
+  tag is not interpreted: the content of a bignum tag is checked as a byte
+  string only);
+- any well-formed simple value, `undefined` included.
+
+Arrays, maps and tags may nest at most 16 deep below the label's value, which
+is depth 0. A deeper item is rejected by every verifier alike.
+
+**`crit` is read.** If label 2 is present it must be a non-empty array of
+labels, each present in the protected header, and a receipt whose `crit` names
+a label the verifier does not implement is rejected. `tree-size-2` need not be
+listed in `crit`. Keys inside the `396` map stay integers, and the value under
+`396` key `-2` carries no tag.
 
 ### 1.4 The encodings
 
@@ -123,10 +155,22 @@ inclusion path per base peak proven at the sealed size, and `right-peaks` the
 new peaks the proven roots do not cover.
 
 **The peak receipts.** Label `-65931` holds an **array of byte strings**, one
-per accumulator peak in the same descending-height order. Each is a tagged
-COSE Sign1 (tag 18) with protected header `{1: alg, 395: 3, 4: kid}` (the
-`kid` present when the signer has one), an empty unprotected map, a nil
-payload, and a signature over the 32-byte peak as detached payload.
+per accumulator peak in the same descending-height order (accumulator order).
+Each is a tagged COSE Sign1 (tag 18) and a complete receipt of inclusion with
+an empty path (§4):
+
+```
+protected:   { 1: alg, 4: kid, 395: 3 }          ; kid when the signer has one
+unprotected: { 396: { -1: [ bstr .cbor [ peakIndex, [], ? ts-leaf-data ] ] } }
+payload:     nil                                  ; detached: the 32-byte peak
+```
+
+The proof is the one a minter would write for the peak: the empty path, and
+the leaf's ts-leaf-data when the peak is itself a leaf. The carrier stays the
+private unprotected label `-65931`. A holder verifies a peak receipt as it is.
+Complete peak receipts are what let a receipt of inclusion be signed only for
+a peak of an accumulator the sealer has signed in a receipt of consistency
+(§2).
 
 **The delegation material.** Label `1000` holds the delegation certificate as
 a byte string wrapping its COSE Sign1; label `-66535` holds the on-chain
@@ -134,18 +178,25 @@ delegation proof. Both are carried opaquely by the sealer.
 
 ## 2. Why anyone can mint a receipt
 
-At seal time the sealer signs **one detached-payload Sign1 per accumulator
-peak** and attaches them at `-65931`.
+At seal time the sealer signs **one complete receipt of inclusion per
+accumulator peak** (§1.4), over the accumulator of the receipt of consistency
+it is sealing, and attaches them at `-65931`. The sealer is the only
+component that signs a receipt of inclusion, and it signs one only as a peak
+receipt, together with a receipt of consistency. This is -01 §6's rule that a
+receipt of inclusion is signed only for a peak of an accumulator signed in a
+receipt of consistency.
 
 That is the mechanism. A peak receipt says "this peak was sealed" — signed
 once, by the key that had authority at that moment. Anyone who later holds the
 checkpoint and the replicated log data can:
 
-1. compute an entry's inclusion path up to whichever peak covers it,
-2. attach that path to the peak's pre-signed receipt at header `396`, and
-   copy the checkpoint's label-`1000` certificate alongside it when the
-   checkpoint carries one,
-3. emit an inclusion receipt in the MMR profile shape (§4).
+1. compute an entry's inclusion path up to whichever peak covers it, against
+   the complete size the checkpoint signs (its `tree-size-2`), and never
+   against an incomplete size,
+2. replace the inclusion proof in the peak's pre-signed receipt with the
+   entry's own (§4), and copy the checkpoint's label-`1000` certificate
+   alongside it when the checkpoint carries one,
+3. emit a receipt of inclusion in the MMR profile shape (§4).
 
 No signing key is involved, so no permission is involved. The emitted receipt
 is privacy-preserving too: it reveals the path to a peak, not the rest of the
@@ -167,7 +218,7 @@ The contract verifies checkpoints but never parses COSE. It takes
 |---|---|
 | `ConsistencyReceipt` | Protected header, signature, the chained consistency proofs, and the delegation proof |
 | `ConsistencyProof` | One previous-to-current step |
-| `InclusionProof` | Pre-decoded path and index |
+| `InclusionProof` | Pre-decoded path, node index and ts-leaf-data. The contract rebuilds the grant leaf from them (§4, layer C) and requires `index_height(index) + len(path) ≤ 62` |
 
 The publisher's job is to decode the sealer's COSE into these and assemble the
 chain. The contract then rebuilds the signed bytes, checks the signature under
@@ -183,18 +234,45 @@ seals. A KS256 checkpoint additionally rejects delegation outright.
 
 ## 4. The inclusion receipt
 
-A receipt is a COSE Sign1 whose unprotected header carries the proofs map.
-Key `-1` holds an **array** of inclusion proofs; a Forestrie receipt carries
-one, and verifiers read the first element:
+A receipt of inclusion is a COSE Sign1 whose protected header carries `1`
+algorithm, `4` key id and `395` verifiable data structure (`3`), and whose
+unprotected header carries the proofs map ([-01 §5](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01#section-5)).
+Key `-1` holds an **array** of inclusion proofs, each a byte string wrapping a
+CBOR array:
 
 ```
-396 → { -1: [ { 1: mmrIndex, 2: [ + bstr .size 32 ] } ] }
+396 → { -1: [ bstr .cbor [ index, inclusion-path, ? ts-leaf-data ] ] }
 ```
 
-The payload is either nil — the detached form, where the verifier supplies the
-peak — or the 32-byte peak itself. When the checkpoint the receipt was minted
-from carries a delegation certificate at label `1000`, the receipt carries a
-copy at the same label.
+`index` is the node index of the entry's leaf (or of an interior node),
+`inclusion-path` an array of 32-byte hashes, and `ts-leaf-data` (§4, layer C)
+is present for every leaf and absent for an interior node.
+
+- **The payload is always detached** (nil): the verifier supplies the peak. A
+  receipt with an attached payload is rejected.
+- **A Forestrie receipt carries exactly one inclusion proof**, and a Forestrie
+  verifier requires exactly one. The generic MMR primitives accept several, in
+  increasing order of position.
+- **Every verifier requires**
+  `index_height(index) + len(inclusion-path) ≤ 62` (-01 §6.1), refusing with
+  `path_too_long`: go-merklelog, `@canopy/merklelog` and the contract alike.
+- **Every verifier requires `vds`** (395) to be present and supported, and
+  equal to the trusted accumulator's value when it checks against one
+  (`vds_unsupported`, `vds_mismatch`).
+- **Producers compute paths only against a complete size**: the checkpointed
+  `tree-size-2` whose peak receipt is used.
+
+When the checkpoint the receipt was minted from carries a delegation
+certificate at label `1000`, the receipt carries a copy at the same label.
+
+**At label 394.** A Forestrie transparent statement carries its receipts at
+label `394`, an array of receipts, as RFC 9942 and RFC 9943 define. Label `396`
+appears only inside a receipt. For a Forestrie-Grant and for any artifact the
+operator mints, label `394` holds **exactly one** receipt, and a grant
+verifier refuses two. A verifier of any other transparent statement meets
+what RFC 9942 allows: label `394` may carry receipts from several
+transparency services. It picks out the Forestrie receipt among them by its
+protected header, and ignores a receipt it cannot attribute.
 
 Verification decomposes into three layers, which should be named separately
 because they fail for different reasons and carry different trust:
@@ -203,7 +281,7 @@ because they fail for different reasons and carry different trust:
 |---|---|---|
 | **A** | Receipt signature over the peak. Under a signature root the key is resolved from the root: directly, or through the label-`1000` certificate when the receipt carries one (root → certificate → delegated sealing key) | The trust root the caller holds |
 | **B** | Inclusion, via the `396` proof, against the signed peak | Pure computation over the receipt bytes |
-| **C** | Leaf binding — the entry hashes to what the receipt claims | Caller-supplied entry or grant context, and the idtimestamp |
+| **C** | Leaf binding — the leaf recomputed from the entry's digest, the position and the proof's ts-leaf-data equals the leaf the path starts from | Caller-supplied entry or grant context; the proof's ts-leaf-data |
 
 Receipts are signed only by ES256 keys. A root, though, may be ES256 (64-byte
 `x‖y`) or KS256 (a 20-byte EVM address). Under a KS256 root, layer A goes
@@ -258,18 +336,47 @@ offline verification. Offline verification may legitimately succeed before a
 tip is anchored on-chain; treating that as a failure would conflate "this is
 proven included" with "this is proven final".
 
-For an entry, layer C is the content hash plus the idtimestamp:
+Layer C is the -01 leaf ([-01 §4](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01#section-4)):
 
 ```
-leaf = SHA-256( idtimestamp(8, big-endian) ‖ SHA-256( statement bytes ) )
+ts-leaf-data = 0x01 ‖ idtimestamp           ; 9 bytes, idtimestamp 8 bytes big-endian
+leaf         = SHA-256( 0x00 ‖ be8(index + 1) ‖ SHA-256(ts-leaf-data) ‖ entry-digest )
 ```
 
-where the statement bytes are the exact registered COSE Sign1, endorsement
-included. For a grant, the inner hash is the grant commitment's inner hash
-instead ([log-authority-and-grants.md](./log-authority-and-grants.md) §4), and
-the outer hash is the same. The idtimestamp is not carried in the receipt;
-the caller supplies it, from the entry id or from a sealed grant's `-65537`
-header, and the leaf hash binds it.
+`index` is the **node index** at which the leaf is stored, never the leaf
+ordinal, so `index + 1` is the one-based node position. Every leaf binds its
+position and the sequencer's data.
+
+**The entry-digest** is what the entry contributes:
+
+- For a Signed Statement it is the CCF data-hash of -01 §4.1:
+  `SHA-256( 0xd2 ‖ 0x84 ‖ protected ‖ 0xa0 ‖ payload ‖ signature )`, with the
+  protected header, payload and signature as the CBOR items submitted, and
+  the unprotected header replaced by the empty map `a0`. A nil payload is
+  `f6`. The same statement registered with a CCF ledger has the same digest
+  ([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+  §2).
+- For a grant it is the grant commitment's inner hash, SHA-256 of the packed
+  grant fields ([log-authority-and-grants.md](./log-authority-and-grants.md)
+  §4), an entry of an "other application" in the words of -01 §4.1.
+
+The two kinds cannot collide: a grant's pre-image begins with a left-padded
+log id (`0x00…`), a statement's data-hash input with `d2 84`.
+
+**ts-leaf-data.** The sequencer fixes it at append and the proof carries it.
+In a Forestrie log it is exactly `0x01` followed by the 8-byte idtimestamp.
+Every Forestrie verifier of a Forestrie receipt requires that shape and fails
+closed with `ts_leaf_data_unsupported` before computing the leaf; the bare MMR
+primitives hash it without reading it, so other -01 logs verify with them. A
+verifier reads the idtimestamp from bytes 1 to 8 of the proof's ts-leaf-data;
+the caller does not supply it, and the endorsement window
+([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+§3.2) is checked against that value. A future field is a new version byte
+(`0x02`) under a new massif format, never an extension of version `0x01`.
+
+**The verifier computes the leaf from the entry**, never from the receipt:
+the entry-digest comes from the statement bytes or grant fields the caller
+supplies, and only ts-leaf-data comes from the proof.
 
 ### 4.1 The offline boundary is explicit
 
@@ -289,24 +396,25 @@ prohibition rather than a preference.
 
 ### 4.2 Where the shape departs from RFC 9942
 
-RFC 9942 (COSE receipts) defines headers `395` and `396`. Forestrie's receipts
-and checkpoints are shaped on the MMR profile draft for that registry and
-differ from a strict reading of the RFC in three ways a verifier must
-tolerate:
+RFC 9942 (COSE receipts) defines headers `394`, `395` and `396`, and -01
+profiles them for an MMR. Forestrie's receipts and checkpoints follow -01. Three
+departures remain, which a verifier must tolerate:
 
-1. the inclusion proof under `396 → -1` is a plain `{1, 2}` map inside the
-   array, not a byte-string-wrapped array;
-2. a receipt may carry the 32-byte peak as an attached payload rather than
-   always detaching it;
-3. the verifiable data structure value `3` is requested by the MMR profile
-   draft and not registered. Checkpoints carry it (§1.3); inclusion receipts
-   minted from a peak receipt carry only the algorithm, and no receipt
-   vector in this repository carries `395`. A verifier must not treat its
-   presence as registry fact.
+1. the verifiable data structure value `3` is requested by -01 from IANA and
+   not yet registered. Every Forestrie receipt carries it (§1.3, §4), and a
+   verifier must not treat its presence as registry fact. If IANA assigns
+   another value, the change is a hard cutover with new instances and new
+   logs, with no alias;
+2. peak receipts travel at the private unprotected label `-65931` of a
+   checkpoint, not in a registered header (§1.4);
+3. Forestrie verifiers read ts-leaf-data strictly (§4, layer C). Only the
+   generic primitives treat it as opaque, so a Forestrie verifier refuses a
+   -01 receipt from another log whose ts-leaf-data is not Forestrie's.
 
 ## 5. Identifiers and time
 
-Entries carry a monotone `idtimestamp` assigned by the sequencer. Its time
+Entries carry a monotone `idtimestamp` assigned by the sequencer. A receipt
+carries it, committed in the leaf as the proof's ts-leaf-data (§4). Its time
 component is what the endorsement window is checked against, so it is load-
 bearing beyond ordering:
 
@@ -352,14 +460,42 @@ checkpoint. A cached checkpoint is a stale proof; a cached 404 can block a
 later legitimate write. Heuristic caching of mutable objects fails silently,
 which is the failure mode this policy exists to prevent.
 
+## 7. Storage
+
+**Massif format version 3 holds -01 leaves.** New massifs are stamped 3, and
+an append refuses a head massif of any other version, so no log mixes leaf
+formulas and a replica can tell which formula a massif uses. A check that a
+massif has the version 3 layout compares layouts, not equality with a
+constant.
+
+**The leaf binds its final position.** The ranger computes a leaf for the
+node index at which it is finally stored. When an append is retried, or lands
+in a new massif after a rollover, it recomputes the leaf for the position it
+now has (-01 §9.1). A leaf computed for another position never enters a
+massif.
+
+**Format versions.** A -01 log starts new, in new contract instances, with
+its own genesis document: a new forest per instance. The last releases that
+verify -00 receipts (`@forestrie/receipt-verify` 3.3.x, and the
+forestrie-cli and MCP server releases that pin it) stay published and keep
+verifying -00 receipts offline. The -01 releases are new majors with no -00
+path, so a holder takes the verifier whose major version matches the receipt's
+format.
+
 ## Wire encoding conformance
 
-Every CBOR object on the wire — signed structures (COSE Sign1 envelopes,
-checkpoints, protected headers) and unsigned request bodies alike — MUST be
-deterministically encoded per RFC 8949 §4.2 core deterministic encoding:
-shortest-form arguments, definite lengths only, canonical key order, no
-duplicate keys, no tags. This is the wire's baseline, not a property scoped
-to the checkpoint's protected header alone (§1.3).
+Every CBOR format Forestrie defines or emits — signed structures (COSE Sign1
+envelopes, checkpoints, receipts, protected headers) and unsigned request
+bodies alike — MUST be encoded per RFC 8949 §4.2.1 core deterministic
+encoding: shortest-form arguments, definite lengths only, map keys in
+bytewise lexicographic order of their encodings, no duplicate keys. This is
+the wire's baseline, not a property scoped to the checkpoint's protected
+header alone (§1.3), and the checkpoint envelope has no exception.
+
+A Signed Statement submitted for admission is held to the strict envelope of
+[leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+§2 instead. Its contents are hashed as submitted, but a Forestrie format
+carried inside it stays core deterministic.
 
 Verifiers and decoders reject non-canonical encodings on receipt. This is an
 enforced boundary, not an implementation preference a client is free to
@@ -371,13 +507,10 @@ unsupported, even where its output is valid CBOR by some other reading.
 produce COSE/CTAP2-compatible canonical CBOR, so its output is rejected on
 the same terms as any other non-canonical encoding.
 
-The protected header's canonical-key-order requirement, including the
-grammar for values carried under labels a verifier does not read, is stated
-in full in
+The requirements for a receipt's protected header, including the grammar for
+values carried under labels a verifier does not read, are in §1.3, decided in
+[ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D6, which amends
 [ADR-0066 D9](../adr/adr-0066-sec-signed-checkpoint-size.md#d9--receipt-encoding-conformance).
-One divergence from core-deterministic order is carved out there and
-nowhere else — the checkpoint envelope's protected header uses length-first
-canonical key order instead — noted under [Open questions](#open-questions).
 
 ## Open questions
 
@@ -385,9 +518,8 @@ canonical key order instead — noted under [Open questions](#open-questions).
   the chain. That is correct, but it means "verified offline" and "final" are
   genuinely different claims that a UI must not merge.
 
-The two CBOR canonicalisations in use, and the idtimestamp splitter's length
-guard, are implementation matters recorded in
-[implementation-status.md](./implementation-status.md).
+Where an implementation differs from this document, the difference is
+recorded in [implementation-status.md](./implementation-status.md).
 
 ## References
 
@@ -397,6 +529,8 @@ guard, are implementation matters recorded in
   accepted contract for layers A–C and the offline boundary.
 - [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md) — the
   signed tree sizes and the verification MUSTs of §1.3.
+- [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) — adoption of
+  the -01 leaf, receipts, peak receipts and encoding rules.
 - [log-authority-and-grants.md](./log-authority-and-grants.md) — the grant
   commitment that layer C checks for a grant receipt.
 - [delegation-and-webauthn-envelopes.md](./delegation-and-webauthn-envelopes.md)

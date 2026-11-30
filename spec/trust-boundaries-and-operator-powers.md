@@ -50,7 +50,7 @@ flowchart TB
   anyone["Any replica / verifier"]
 
   user -->|"signed entry + endorsement<br/>grant as credential"| edge
-  edge -->|"content hash of the signed statement"| sealer
+  edge -->|"entry-digest of the signed statement"| sealer
   sealer -->|"signed checkpoint<br/>+ delegation proof"| store
   store -->|"calldata"| chain
   store --> anyone
@@ -63,8 +63,8 @@ The crossings that matter:
   grant as credential. This boundary is the only place leaf-signer authority is
   enforced. The edge receives the **whole signed statement**, because it has
   to verify the signature; what it forwards to sequencing is the statement's
-  content hash.
-- **Edge → everything downstream.** Only **content hashes** cross. Statement
+  entry-digest.
+- **Edge → everything downstream.** Only **entry-digests** cross. Statement
   bytes are not persisted server-side. That is a **retention policy** the
   operator applies at the edge, not a property of the construction: a relying
   party trusts it as they would any other statement about what an operator
@@ -85,7 +85,7 @@ only defeats is incomplete.
 | Capability | Bound |
 |---|---|
 | **Refuse admission** of a well-formed entry | Real censorship at the edge. Detectable by the client immediately, but not preventable |
-| **Append a leaf no statement backs** | The sequencer takes a content hash and never sees a statement; it can append hashes of its own. Such a leaf fails attribution for anyone who asks, and consumes the log's capacity |
+| **Append a leaf no statement backs** | The sequencer takes an entry-digest and never sees a statement; it can append digests of its own. Such a leaf fails attribution for anyone who asks, and consumes the log's capacity |
 | **Assign idtimestamps from its own clock, and fix entry order** | The idtimestamp is the operator's clock reading; it is what the offline endorsement window is checked against. Ordering within a log is the sequencer's choice |
 | **Stop sealing, or delay it indefinitely** | The log stops advancing. Visible as anchor lag; nothing bounds how long it may persist. The owner's remedy is to delegate a different sealer |
 | **Re-seal a massif** | Routine: each seal of a growing massif replaces the checkpoint object with one from the same boundary. A retained earlier checkpoint stays valid |

@@ -310,25 +310,35 @@ its owner; the statement holds only its digest.
 ## 8. Publication
 
 **An anchored entry in log `L` whose statement bytes contain
-`DELEGATION_TAG ‖ H` publishes `H` in `L`.** The entry's leaf is the usual
-one ([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4):
+`DELEGATION_TAG ‖ H` publishes `H` in `L`.** The statement bytes are the
+data-hash form of the statement: tag 18, the protected header, the empty
+unprotected map `a0`, the payload and the signature
+([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+§2.1). The entry's leaf is the usual one
+([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4):
 
 ```text
-leaf = SHA-256( idtimestamp (8 bytes, big-endian) ‖ SHA-256( statement bytes ) )
+entry-digest = SHA-256( statement bytes )
+ts-leaf-data = 0x01 ‖ idtimestamp                 ; 9 bytes
+leaf         = SHA-256( 0x00 ‖ be8(index + 1) ‖ SHA-256(ts-leaf-data)
+                        ‖ entry-digest )
 ```
 
-The on-chain publication check receives `H` from the delegation manager and,
-from whoever redeems, the statement bytes before the anchor (`prefix`), the
-bytes after it (`suffix`), the idtimestamp and an inclusion path. It rebuilds
+The on-chain publication check (`PublishedEnforcer`) receives `H` from the
+delegation manager and, from whoever redeems, the statement bytes before the
+anchor (`prefix`), the bytes after it (`suffix`), the idtimestamp and an
+inclusion path with its node index. It rebuilds
 
 ```text
 statement bytes = prefix ‖ DELEGATION_TAG ‖ H ‖ suffix
 ```
 
-and the leaf, and checks the leaf's inclusion against the log's anchored
-state. The redeemer's inputs are unsigned and untrusted: they can only
+and the leaf, with `index` the proven node index, and checks the leaf's
+inclusion against the log's anchored state. It builds the same leaf as the
+grant commitment ([log-authority-and-grants.md](./log-authority-and-grants.md)
+§4). The redeemer's inputs are unsigned and untrusted: they can only
 reproduce a leaf that is already in the log. Each statement vector gives
-`prefix`, `suffix`, the idtimestamp and the leaf.
+`prefix`, `suffix`, the idtimestamp, the node index and the leaf.
 
 The check proves **presence, not form**. It is as strong as the log's write
 path: anyone with a grant to the log can register a statement that holds
@@ -471,7 +481,7 @@ the bytes of key 5's signature, which the delegation hash does not cover.
 
 Every map in these statements, the protected header and the CWT claims
 included, uses Core Deterministic Encoding
-([P16](../rules/platform.md#p16--conformant-cosecbor-everywhere-with-one-named-exception)),
+([P16](../rules/platform.md#p16--conformant-cosecbor-everywhere)),
 on encode and on decode. A decoder refuses a head longer than it needs, an
 indefinite length, a tag other than the one leading tag 18 of §3, a repeated
 or out-of-order key, and a payload key that the statement's type and version
@@ -485,17 +495,11 @@ purpose kind, because the kinds are an open registry (§7); the vectors
 include a spend of kind 5 (`decode_accepts`), which must decode.
 
 Bytewise order of the encoded keys (RFC 8949 section 4.2.1) is canon for
-these statements and for every Forestrie format but the checkpoint
-envelope, whose length-first exception
-[P16](../rules/platform.md#p16--conformant-cosecbor-everywhere-with-one-named-exception)
-and ADR-0068 name: length-first order is not canon for these statements. Every label these types use encodes in one
-byte, so the two orders give the same bytes for these encodings today. The
+these statements and for every Forestrie format, with no exception
+([P16](../rules/platform.md#p16--conformant-cosecbor-everywhere)). The
 vectors include one map whose labels differ in encoded length,
 `map_key_order`, with its bytes in both orders and bytewise marked canon. A
-decoder refuses the length-first bytes. A shared implementation that sorts
-length-first diverges from P16
-([implementation-status.md](./implementation-status.md)); a later version
-that adds a longer label depends on that divergence closing.
+decoder refuses any other order.
 
 ## Open questions
 

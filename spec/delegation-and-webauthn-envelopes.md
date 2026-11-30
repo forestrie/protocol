@@ -260,12 +260,10 @@ Decoders MUST accept both the omitting and the always-present forms.
 
 The signature is exactly 64 bytes, IEEE P1363 `r ‖ s`.
 
-Two different CBOR canonicalisations are in play across the system: the
-certificate builder uses core-deterministic ordering (RFC 8949 §4.2) while the
-checkpoint envelope uses the older length-first canonical ordering. They agree
-byte-for-byte only while every map label is single-byte — and the checkpoint
-envelope carries multi-byte labels. No failure has been observed; it is
-recorded because the divergence is latent.
+One CBOR canonicalisation is in use across the system: core deterministic
+encoding (RFC 8949 §4.2.1), with map keys in bytewise order, for the
+certificate and for the checkpoint envelope alike
+([P16](../rules/platform.md#p16--conformant-cosecbor-everywhere)).
 
 ### 5.2 The WebAuthn envelope
 

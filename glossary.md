@@ -468,7 +468,7 @@ plain verify.
 _Avoid_: using it as the envelope header label; that reuse is a recorded defect.
 
 **Leaf-signer enforcement point**:
-SCRAPI admission, and nothing else. The sequencer content-hashes, the sealer
+SCRAPI admission, and nothing else. The sequencer takes each entry's entry-digest, the sealer
 verifies leases, the publisher lifts proofs, and the contract verifies the root
 and delegation — **none of them inspects an entry's signer**. A client-side
 pre-flight must agree with admission but never substitutes for it.

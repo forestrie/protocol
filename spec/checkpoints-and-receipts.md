@@ -364,9 +364,13 @@ The two kinds cannot collide: a grant's pre-image begins with a left-padded
 log id (`0x00…`), a statement's data-hash input with `d2 84`.
 
 **ts-leaf-data.** The sequencer fixes it at append and the proof carries it.
-In a Forestrie log it is exactly `0x01` followed by the 8-byte idtimestamp.
-Every Forestrie verifier of a Forestrie receipt requires that shape and fails
-closed with `ts_leaf_data_unsupported` before computing the leaf; the bare MMR
+In a Forestrie log it is exactly `0x01` followed by the 8-byte idtimestamp
+where the proof is at a leaf index, `index_height(index) == 0`, and it is
+absent where the index is an interior node (a peak receipt, §1.4). A
+Forestrie verifier of a proof at a leaf index requires that shape and fails
+closed with `ts_leaf_data_unsupported` before computing the leaf; it also
+refuses ts-leaf-data on an interior-node proof. A verifier that checks an
+entry requires a leaf index. The bare MMR
 primitives hash it without reading it, so other -01 logs verify with them. A
 verifier reads the idtimestamp from bytes 1 to 8 of the proof's ts-leaf-data;
 the caller does not supply it, and the endorsement window

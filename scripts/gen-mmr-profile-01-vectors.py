@@ -248,9 +248,9 @@ def peak_receipt_protected(vds=3, kid=True) -> bytes:
     return enc(h)
 
 
-def receipt(protected: bytes, proofs, signature: bytes, payload: bytes = None) -> bytes:
+def receipt(protected: bytes, proofs, signature: bytes, payload: bytes = None, raw_payload: bytes = None) -> bytes:
     """A receipt of inclusion: `proofs` is the value at 396 -> -1 (a list of encoded proofs, as written)."""
-    return TAG18 + b"\x84" + enc(protected) + enc({396: {-1: proofs}}) + (enc(payload) if payload is not None else NIL) + enc(signature)
+    return TAG18 + b"\x84" + enc(protected) + enc({396: {-1: proofs}}) + (enc(payload) if payload is not None else raw_payload or NIL) + enc(signature)
 
 
 def proof(index: int, path, ts: bytes = None) -> bytes:
@@ -344,6 +344,10 @@ def fixture():
          "the receipt for index 3 with the entry at index 4"),
         ("reject/attached-payload", entry_ref(s3), mint(3, payload=nodes[6]), reject("receipt_malformed"),
          "the peak attached as the payload; the payload is always detached (D10.2)"),
+        ("reject/payload-uint-22", entry_ref(s3),
+         receipt(ph, [proof(3, path3, s3_ts)], peak_sigs[6], raw_payload=b"\x16").hex(), reject("receipt_malformed"),
+         "the unsigned integer 22 (0x16) as the payload, where nil is simple value 22 (0xf6): the payload is "
+         "always nil (D10.2), and an integer is not nil"),
         ("reject/two-inclusion-proofs", entry_ref(s3),
          mint(3, proofs=[proof(3, path3, s3_ts), proof(4, [nodes[k] for k in cv.inclusion_proof_path(4, size - 1)],
                                                          bytes.fromhex(by_index[4]["ts_leaf_data_hex"]))]),

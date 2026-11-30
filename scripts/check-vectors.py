@@ -2140,7 +2140,7 @@ def receipt_parts(data: bytes) -> dict:
     except Refused as e:
         raise Refused("receipt_malformed", str(e)) from None
     if not (isinstance(item, list) and len(item) == 4 and isinstance(item[0], bytes)
-            and isinstance(item[3], bytes) and (isinstance(item[2], bytes) or item[2] == Simple(22))):
+            and isinstance(item[3], bytes) and (isinstance(item[2], bytes) or (isinstance(item[2], Simple) and item[2] == 22))):
         raise Refused("receipt_malformed", "not a COSE_Sign1")
     return {"protected_bytes": item[0], "protected": d6_protected_header(item[0]),
             "unprotected": _pairs_dict(item[1]), "payload": item[2] if isinstance(item[2], bytes) else None,

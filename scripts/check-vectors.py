@@ -5,8 +5,17 @@ Standard library only, so the check does not depend on any Forestrie implementat
 With --self-test it instead checks mutated copies of the delegated-spend
 fixtures, and fails unless every mutation is caught. Without it:
 
-- leaf_vectors.json: recompute expected_inner_hex and expected_leaf_hex from the
-  grant fields (spec/log-authority-and-grants.md section 4).
+- leaf_vectors.json: recompute expected_inner_hex (the grant's entry-digest),
+  ts_leaf_data_hex and the -01 leaf expected_leaf_hex at mmr_index from the
+  grant fields (ADR-0072 D1, D3).
+- mmr-profile-01-known-answers.json: the working group's known answers,
+  recomputed with the draft's own algorithms, written here from its text.
+- checkpoint-receipt-kat39.json: the tree is the known answers' MMR(39), and
+  every protected-header row has the verdict ADR-0072 D6 and D7 give it.
+- mmr-profile-01.json: leaf values, ts-leaf-data, entry-digests and the
+  strict envelope, a log and its checkpoint with peak receipts, receipts of
+  inclusion and their refusals, the 62 bound, inclusion paths against
+  complete sizes, and receipts at 394 (ADR-0072 D1 to D10).
 - grant_vectors.json: re-encode the response-form CBOR map (keys 0-6) from the
   fields and require byte identity with expected_cbor_hex
   (spec/log-authority-and-grants.md section 2.1). Any entry carrying the
@@ -30,8 +39,9 @@ fixtures, and fails unless every mutation is caught. Without it:
   domain and signed digest, and recover its signer; re-encode each
   statement's payload and protected header from its fields, decode it
   strictly and recover its KS256 signer; for a delegation statement check
-  that key 2 is DELEGATION_TAG || the struct hash of key 5 and rebuild the
-  leaf from prefix, tag, hash and suffix; for a revocation or spend
+  that key 2 is DELEGATION_TAG || the struct hash of key 5, that prefix,
+  tag, hash and suffix are its data-hash input, and rebuild the -01 leaf
+  from that input, the node index and the idtimestamp; for a revocation or spend
   statement require the tag absent, and for a spend paid with a payment
   nonce require the nonce over its purpose and root to be its leaf's salt;
   and run the auditor's scan and the route check on each audit case
@@ -48,8 +58,10 @@ fixtures, and fails unless every mutation is caught. Without it:
 """
 import hashlib
 import json
+import math
 import os
 import re
+import struct
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -190,18 +202,6 @@ def load(name):
         return _MUTATED[name]
     with open(os.path.join(FIXTURES, name), encoding="utf-8") as f:
         return json.load(f)
-
-
-def check_leaf_vectors() -> int:
-    bad = 0
-    for v in load("leaf_vectors.json"):
-        inner = hashlib.sha256(inner_preimage(v)).digest()
-        leaf = hashlib.sha256(pad_left(bytes.fromhex(v["idtimestamp_hex"]), 8) + inner).digest()
-        for field, got in (("expected_inner_hex", inner.hex()), ("expected_leaf_hex", leaf.hex())):
-            if v[field] != got:
-                print(f"leaf_vectors.json: {v['description']!r}: {field} is {v[field]}, recomputed {got}")
-                bad += 1
-    return bad
 
 
 def check_grant_vectors() -> int:
@@ -1177,15 +1177,21 @@ def check_statement(name: str, st, hops, keys) -> int:
         if bytes(payload[2]) != DELEGATION_TAG + h:
             print(f"{where}: key 2 is not TAG ‖ the struct hash of key 5")
             bad += 1
+        # The publication check rebuilds the leaf from the statement in its data-hash form
+        # (ADR-0072 D2, D3): tag 18, an empty unprotected map, the rest as registered.
         pub = st["publication"]
         prefix, suffix = bytes.fromhex(pub["prefix_hex"]), bytes.fromhex(pub["suffix_hex"])
-        if prefix + DELEGATION_TAG + h + suffix != data or pub["delegation_hash_hex"] != h.hex():
-            print(f"{where}: prefix ‖ TAG ‖ delegation hash ‖ suffix is not the statement")
+        hashed = data_hash_input(statement_envelope(data))
+        if prefix + DELEGATION_TAG + h + suffix != hashed or pub["delegation_hash_hex"] != h.hex():
+            print(f"{where}: prefix ‖ TAG ‖ delegation hash ‖ suffix is not the statement's data-hash input")
             bad += 1
-        leaf = hashlib.sha256(bytes.fromhex(pub["idtimestamp_hex"]) + hashlib.sha256(data).digest()).digest()
-        if pub["leaf_hex"] != leaf.hex():
-            print(f"{where}: leaf is {pub['leaf_hex']}, recomputed {leaf.hex()}")
-            bad += 1
+        ts_leaf_data = forestrie_ts_leaf_data(bytes.fromhex(pub["idtimestamp_hex"]))
+        digest = hashlib.sha256(hashed).digest()
+        leaf = leaf_value(pub["mmr_index"], ts_leaf_data, digest)
+        for field, got in (("ts_leaf_data_hex", ts_leaf_data), ("entry_digest_hex", digest), ("leaf_hex", leaf)):
+            if pub[field] != got.hex():
+                print(f"{where}: publication {field} is {pub[field]}, recomputed {got.hex()}")
+                bad += 1
         if [p["verdict"] for p in audit_publications(data)] != ["well-formed"]:
             print(f"{where}: a delegation statement must hold exactly one, well formed, publication")
             bad += 1
@@ -1659,6 +1665,796 @@ LEAF_SALT_FRAMEWORK = "MetaMask Delegation Framework v1.3.0"
 LEAF_SALT_MANAGER = "db9b1e94b5b69df7e401ddbede43491141047db3"
 
 
+# MMR profile -01 (draft-ietf-scitt-receipts-mmr-profile-01; ADR-0072). The draft's
+# algorithms are written here from its text, so the known answers are checked by
+# code that shares nothing with their generator or with any Forestrie
+# implementation. Refusals carry the stable reason strings the vectors use.
+
+TS_LEAF_DATA_VERSION = 0x01
+MAX_PEAK_HEIGHT = 62
+VDS_MMR_SHA256 = 3
+NESTING_LIMIT = 16
+INT64_MIN, INT64_MAX = -(1 << 63), (1 << 63) - 1
+LABEL_ALG, LABEL_CRIT, LABEL_KID, LABEL_RECEIPTS, LABEL_VDS, LABEL_VDP = 1, 2, 4, 394, 395, 396
+LABEL_TREE_SIZE_2, LABEL_PEAK_RECEIPTS, LABEL_GRANT = -65933, -65931, -65538
+ES256_ALG, WEBAUTHN_ALG = -7, -65800
+
+
+class Refused(ValueError):
+    """A refusal carrying the stable reason string a vector's `expect.reason` names."""
+
+    def __init__(self, reason: str, detail: str = ""):
+        super().__init__(f"{reason}: {detail}" if detail else reason)
+        self.reason = reason
+
+
+class Tagged(tuple):
+    """A decoded tag: (number, content)."""
+
+
+class Simple(int):
+    """A decoded simple value (major type 7, not a float)."""
+
+
+def index_height(i: int) -> int:
+    pos = i + 1
+    while pos & (pos + 1):  # until pos is all ones
+        pos = pos - (1 << (pos.bit_length() - 1)) + 1
+    return pos.bit_length() - 1
+
+
+def peaks(i: int) -> list:
+    peak, out, s = 0, [], i + 1
+    while s != 0:
+        highest_size = (1 << (s + 1).bit_length() - 1) - 1
+        peak += highest_size
+        out.append(peak - 1)
+        s -= highest_size
+    return out
+
+
+def leaf_count(i: int) -> int:
+    s = i + 1
+    peaksize, peakmap = (1 << s.bit_length()) - 1, 0
+    while peaksize > 0:
+        peakmap <<= 1
+        if s >= peaksize:
+            s -= peaksize
+            peakmap |= 1
+        peaksize >>= 1
+    return peakmap
+
+
+def mmr_size_for_leaf_count(leaves: int) -> int:
+    return 2 * leaves - bin(leaves).count("1")
+
+
+def hash_pospair64(pos: int, a: bytes, b: bytes) -> bytes:
+    return hashlib.sha256(pos.to_bytes(8, "big") + a + b).digest()
+
+
+def leaf_value(i: int, ts_leaf_data: bytes, entry_digest: bytes) -> bytes:
+    """-01 section 4.3: H(0x00 || pos || H(ts-leaf-data) || entry-digest), pos = i + 1."""
+    return hashlib.sha256(b"\x00" + (i + 1).to_bytes(8, "big") + hashlib.sha256(ts_leaf_data).digest()
+                          + entry_digest).digest()
+
+
+def inclusion_proof_path(i: int, c: int) -> list:
+    """-01 section 5.1, for a producer: paths are computed against complete sizes only (D10.6)."""
+    if index_height(c + 1) != 0:
+        raise Refused("incomplete_tree_size", f"MMR({c + 1}) is not complete")
+    if i > c:
+        raise ValueError("the node is outside the tree")
+    path, g = [], index_height(i)
+    while True:
+        offset = 2 << g
+        if index_height(i + 1) > g:
+            sibling, i = i - offset + 1, i + 1
+        else:
+            sibling, i = i + offset - 1, i + offset
+        if sibling > c:
+            return path
+        path.append(sibling)
+        g += 1
+
+
+def included_root(i: int, node: bytes, path: list) -> bytes:
+    """-01 section 6.2, with the bound of section 6.1 step 2 (D10.4) checked first."""
+    if index_height(i) + len(path) > MAX_PEAK_HEIGHT:
+        raise Refused("path_too_long", f"index_height {index_height(i)} + path length {len(path)}")
+    root, g = node, index_height(i)
+    for sibling in path:
+        if index_height(i + 1) > g:
+            i += 1
+            root = hash_pospair64(i + 1, sibling, root)
+        else:
+            i += 2 << g
+            root = hash_pospair64(i + 1, root, sibling)
+        g += 1
+    return root
+
+
+def consistent_roots(sizefrom: int, sizeto: int, accumulatorfrom: list, proofs: list):
+    """-01 section 8.1.1: (roots, number of right peaks)."""
+    if sizeto <= sizefrom:
+        raise ValueError("size must increase")
+    leavesto = leaf_count(sizeto - 1)
+    if mmr_size_for_leaf_count(leavesto) != sizeto:
+        raise ValueError("incomplete tree size")
+    leavesfrom = leaf_count(sizefrom - 1) if sizefrom > 0 else 0
+    n = bin(leavesfrom).count("1")
+    if len(accumulatorfrom) != n or len(proofs) != n:
+        raise ValueError("peak count mismatch")
+    nto = bin(leavesto).count("1")
+    if n == 0:
+        return [], nto
+    split = (leavesfrom ^ leavesto).bit_length() - 1
+    roots, offset, i = [], 0, 0
+    for h in range(leavesfrom.bit_length() - 1, split, -1):
+        if not (leavesfrom >> h) & 1:
+            continue
+        if proofs[i]:
+            raise ValueError("path length mismatch")
+        roots.append(accumulatorfrom[i])
+        offset += (1 << (h + 1)) - 1
+        i += 1
+    above, root = len(roots), None
+    for h in range(split - 1, -1, -1):
+        if not (leavesfrom >> h) & 1:
+            continue
+        if len(proofs[i]) != split - h:
+            raise ValueError("path length mismatch")
+        subtree = (1 << (h + 1)) - 1
+        proven = included_root(offset + subtree - 1, accumulatorfrom[i], proofs[i])
+        if i == above:
+            root = proven
+        elif proven != root:
+            raise ValueError("root mismatch")
+        offset += subtree
+        i += 1
+    if n > above:
+        roots.append(root)
+    return roots, nto - len(roots)
+
+
+def mmr_nodes(leaves: list) -> list:
+    """Every node of the MMR holding `leaves` in order (-01 section 9.1, add_leaf_hash)."""
+    nodes = []
+    for f in leaves:
+        nodes.append(f)
+        g, i = 0, len(nodes)
+        while index_height(i) > g:
+            nodes.append(hash_pospair64(i + 1, nodes[i - (2 << g)], nodes[i - 1]))
+            i, g = len(nodes), g + 1
+    return nodes
+
+
+def forestrie_ts_leaf_data(idtimestamp: bytes) -> bytes:
+    """D1: a Forestrie leaf's ts-leaf-data, 0x01 followed by the 8-byte idtimestamp."""
+    if len(idtimestamp) != 8:
+        raise ValueError("an idtimestamp is 8 bytes")
+    return bytes([TS_LEAF_DATA_VERSION]) + idtimestamp
+
+
+def read_ts_leaf_data(ts_leaf_data: bytes) -> bytes:
+    """D1, as every Forestrie verifier reads it: exactly 0x01 and 8 bytes, or refused. Returns the idtimestamp."""
+    if len(ts_leaf_data) != 9 or ts_leaf_data[0] != TS_LEAF_DATA_VERSION:
+        raise Refused("ts_leaf_data_unsupported", ts_leaf_data.hex() or "empty")
+    return ts_leaf_data[1:]
+
+
+# --- D6: core deterministic CBOR, as a receipt's protected header must be ----------------------
+
+def _d6_head(data: bytes, off: int):
+    """(major, additional information, argument, offset after the head) for a definite head in shortest form."""
+    if off >= len(data):
+        raise Refused("truncated")
+    major, aux = data[off] >> 5, data[off] & 0x1F
+    off += 1
+    if aux < 24:
+        return major, aux, aux, off
+    if aux in (24, 25, 26, 27):
+        width = 1 << (aux - 24)
+        if off + width > len(data):
+            raise Refused("truncated")
+        n = int.from_bytes(data[off:off + width], "big")
+        if major != 7 and n < (24 if width == 1 else 1 << (4 * width)):
+            raise Refused("shortest_form", f"argument {n} in {width} bytes")
+        return major, aux, n, off + width
+    if aux == 31 and major in (2, 3, 4, 5):
+        raise Refused("indefinite_length")
+    raise Refused("malformed", f"additional information {aux} on major type {major}")
+
+
+def _d6_float(width: int, bits: int) -> float:
+    """A float in the shortest form that preserves its value, and NaN only as f9 7e00."""
+    v = struct.unpack({2: ">e", 4: ">f", 8: ">d"}[width], bits.to_bytes(width, "big"))[0]
+    if v != v:
+        if (width, bits) != (2, 0x7E00):
+            raise Refused("shortest_form", "NaN other than f9 7e00")
+        return v
+    for fmt, w in ((">e", 2), (">f", 4)):
+        if w >= width:
+            break
+        try:
+            back = struct.unpack(fmt, struct.pack(fmt, v))[0]
+        except OverflowError:
+            continue
+        if back == v and math.copysign(1, back) == math.copysign(1, v):
+            raise Refused("shortest_form", f"{v} fits in {w} bytes")
+    return v
+
+
+def d6_item(data: bytes, off: int, depth: int):
+    """One item `depth` below a label's value, checked against D6.3: (value, offset after it).
+    A map comes back as its list of (key, value) pairs, since a key may be any item."""
+    if depth > NESTING_LIMIT:
+        raise Refused("nesting_too_deep", f"an item at depth {depth}")
+    major, aux, n, off = _d6_head(data, off)
+    if major == 0:
+        return n, off
+    if major == 1:
+        return -1 - n, off
+    if major in (2, 3):
+        if off + n > len(data):
+            raise Refused("truncated")
+        raw, off = bytes(data[off:off + n]), off + n
+        if major == 2:
+            return raw, off
+        try:
+            return raw.decode("utf-8"), off
+        except UnicodeDecodeError:
+            raise Refused("invalid_utf8") from None
+    if major == 4:
+        items = []
+        for _ in range(n):
+            item, off = d6_item(data, off, depth + 1)
+            items.append(item)
+        return items, off
+    if major == 5:
+        pairs, prev = [], None
+        for _ in range(n):
+            start = off
+            k, off = d6_item(data, off, depth + 1)
+            _d6_order(prev, data[start:off])
+            prev = data[start:off]
+            v, off = d6_item(data, off, depth + 1)
+            pairs.append((k, v))
+        return pairs, off
+    if major == 6:
+        content, off = d6_item(data, off, depth + 1)
+        return Tagged((n, content)), off
+    if aux < 24:
+        return Simple(n), off
+    if aux == 24:
+        if n < 32:
+            raise Refused("malformed", "a two-byte simple value below 32")
+        return Simple(n), off
+    return _d6_float(1 << (aux - 24), n), off
+
+
+def _d6_order(prev, key: bytes):
+    if prev is not None:
+        if key == prev:
+            raise Refused("duplicate_key", key.hex())
+        if key < prev:
+            raise Refused("key_order", f"{key.hex()} after {prev.hex()}")
+
+
+def is_label(k) -> bool:
+    return isinstance(k, str) or (isinstance(k, int) and not isinstance(k, (bool, Simple)))
+
+
+def d6_protected_header(data: bytes) -> dict:
+    """D6.2: a deterministic map occupying the whole protected byte string, its labels integers
+    within int64 or text strings, in strictly increasing bytewise order; values checked by D6.3."""
+    major, _, n, off = _d6_head(data, 0)
+    if major != 5:
+        raise Refused("malformed", "the protected header is not a map")
+    labels, prev = {}, None
+    for _ in range(n):
+        start = off
+        k, off = d6_item(data, off, 0)
+        if not is_label(k):
+            raise Refused("label_type", f"label {data[start:off].hex()}")
+        if isinstance(k, int) and not INT64_MIN <= k <= INT64_MAX:
+            raise Refused("key_beyond_int64", str(k))
+        _d6_order(prev, data[start:off])
+        prev = data[start:off]
+        labels[k], off = d6_item(data, off, 0)
+    if off != len(data):
+        raise Refused("trailing_bytes")
+    return labels
+
+
+def check_crit(header: dict, implemented) -> None:
+    """D6.4: crit, when present, is a non-empty array of labels present in the header, all implemented."""
+    if LABEL_CRIT not in header:
+        return
+    crit = header[LABEL_CRIT]
+    if not (isinstance(crit, list) and crit and all(is_label(x) and x in header for x in crit)):
+        raise Refused("crit_invalid")
+    if any(x not in implemented for x in crit):
+        raise Refused("crit_unsupported")
+
+
+def check_vds(header: dict, trusted) -> None:
+    """D7: vds is required. A verifier without a trusted value requires a supported one; one with a
+    trusted value requires equality with it."""
+    vds = header.get(LABEL_VDS)
+    if not (isinstance(vds, int) and not isinstance(vds, Simple)) or (trusted is None and vds != VDS_MMR_SHA256):
+        raise Refused("vds_unsupported", repr(vds))
+    if trusted is not None and vds != trusted:
+        raise Refused("vds_mismatch", f"{vds}, trusted {trusted}")
+
+
+def consistency_header_verdict(data: bytes) -> dict:
+    """What a verifier of receipts of consistency, holding the trusted vds 3, makes of a protected
+    header: decode (D6), vds (D7), crit (D6.4) with labels 1, 395 and -65933 implemented, then read
+    tree-size-2."""
+    try:
+        header = d6_protected_header(data)
+        check_vds(header, VDS_MMR_SHA256)
+        check_crit(header, (LABEL_ALG, LABEL_VDS, LABEL_TREE_SIZE_2))
+        if LABEL_TREE_SIZE_2 not in header:
+            return {"result": "absent"}
+        size = header[LABEL_TREE_SIZE_2]
+        if not (isinstance(size, int) and not isinstance(size, Simple) and size >= 0):
+            raise Refused("size_not_uint")
+        return {"result": "accept", "tree_size_2": size}
+    except Refused as e:
+        return {"result": "reject", "reason": e.reason}
+
+
+# --- D2: the strict envelope of a submitted Signed Statement, and its entry-digest -------------
+
+def _envelope_head(data: bytes, off: int):
+    try:
+        return _d6_head(data, off)
+    except Refused as e:
+        if e.reason in ("shortest_form", "indefinite_length"):
+            raise Refused("envelope_not_shortest_form", str(e)) from None
+        raise Refused("envelope_malformed", str(e)) from None
+
+
+def _envelope_skip(data: bytes, off: int) -> int:
+    """Skip one well-formed item with definite, shortest heads; nothing else is required of it."""
+    major, aux, n, off = _envelope_head(data, off)
+    if major in (2, 3):
+        if off + n > len(data):
+            raise Refused("envelope_malformed", "truncated")
+        return off + n
+    if major in (4, 5):
+        for _ in range(n * (2 if major == 5 else 1)):
+            off = _envelope_skip(data, off)
+        return off
+    if major == 6:
+        return _envelope_skip(data, off)
+    if major == 7 and aux == 24 and n < 32:
+        raise Refused("envelope_malformed", "a two-byte simple value below 32")
+    return off
+
+
+def _submitted_protected(content: bytes) -> dict:
+    """D2: the protected header as submitted is well-formed CBOR and a map with no duplicate labels.
+    Key order and head lengths inside it are the signer's; they are hashed as submitted."""
+    try:
+        major, n, off = _lenient_head(content, 0)
+        if major != 5:
+            raise Refused("protected_header_invalid", "not a map")
+        labels = {}
+        while (n is None and content[off:off + 1] != b"\xff") or (n is not None and len(labels) < n):
+            k, off = _lenient_item(content, off)
+            k = bytes(k) if isinstance(k, Span) else k
+            if isinstance(k, (list, dict)) or k in labels:
+                raise Refused("protected_header_invalid", f"duplicate or unusable label {k!r}")
+            labels[k], off = _lenient_item(content, off)
+        if n is None:
+            off += 1
+        if off != len(content):
+            raise Refused("protected_header_invalid", "bytes after the map")
+        return labels
+    except (ValueError, IndexError, UnicodeDecodeError, RecursionError) as e:
+        if isinstance(e, Refused):
+            raise
+        raise Refused("protected_header_invalid", str(e)) from None
+
+
+def statement_envelope(data: bytes) -> dict:
+    """Admit a Signed Statement under D2's strict envelope and D4's alg rule: tag 18 or none, an
+    array of exactly four elements, definite lengths and shortest heads, no trailing bytes.
+    Returns each element's bytes exactly as submitted, head included."""
+    major, _, n, off = _envelope_head(data, 0)
+    tagged = major == 6
+    if tagged:
+        if n != 18:
+            raise Refused("envelope_malformed", f"tag {n}")
+        major, _, n, off = _envelope_head(data, off)
+    if major != 4 or n != 4:
+        raise Refused("envelope_malformed", "not an array of four elements")
+    items = []
+    for element in ("protected", "unprotected", "payload", "signature"):
+        start = off
+        major, aux, n, off = _envelope_head(data, off)
+        if element == "unprotected":
+            if major != 5:
+                raise Refused("envelope_malformed", "the unprotected header is not a map")
+            for _ in range(2 * n):
+                off = _envelope_skip(data, off)
+        elif element == "payload" and (major, aux) == (7, 22):
+            pass
+        elif major != 2:
+            raise Refused("envelope_malformed", f"the {element} is not a byte string")
+        elif off + n > len(data):
+            raise Refused("envelope_malformed", "truncated")
+        else:
+            off += n
+        items.append(bytes(data[start:off]))
+    if off != len(data):
+        raise Refused("envelope_malformed", "bytes after the statement")
+    protected_item, unprotected_item, payload_item, signature_item = items
+    protected = _submitted_protected(protected_item[len(protected_item) - _bstr_len(protected_item):])
+    if protected.get(LABEL_ALG) == WEBAUTHN_ALG:
+        raise Refused("webauthn_entry_unsupported")
+    return {"tagged": tagged, "protected": protected_item, "unprotected": unprotected_item,
+            "payload": payload_item, "signature": signature_item, "protected_labels": protected}
+
+
+def _bstr_len(item: bytes) -> int:
+    """The content length of a definite byte string item."""
+    return _d6_head(item, 0)[2]
+
+
+def data_hash_input(envelope: dict) -> bytes:
+    """D2: 0xd2 0x84, then protected, an empty unprotected map and payload and signature as submitted."""
+    return b"\xd2\x84" + envelope["protected"] + b"\xa0" + envelope["payload"] + envelope["signature"]
+
+
+def statement_entry_digest(data: bytes) -> bytes:
+    return hashlib.sha256(data_hash_input(statement_envelope(data))).digest()
+
+
+def grant_entry_digest(grant: dict) -> bytes:
+    """D3: a grant's entry-digest is its inner hash."""
+    return hashlib.sha256(inner_preimage(grant)).digest()
+
+
+# --- D1, D7, D9, D10: Forestrie receipts of inclusion ------------------------------------------
+
+def _pairs_dict(pairs) -> dict:
+    if not isinstance(pairs, list) or not all(isinstance(p, tuple) for p in pairs):
+        raise Refused("receipt_malformed", "not a map")
+    return {k: v for k, v in pairs}
+
+
+def receipt_parts(data: bytes) -> dict:
+    """A receipt: a tag-18 COSE_Sign1 whose protected header is D6 deterministic. Its other
+    elements are read with the same strict decoder, as every receipt here is written."""
+    try:
+        major, _, n, off = _d6_head(data, 0)
+        if major != 6 or n != 18:
+            raise Refused("receipt_malformed", "not tag 18")
+        item, off = d6_item(data, off, 0)
+        if off != len(data):
+            raise Refused("receipt_malformed", "bytes after the receipt")
+    except Refused as e:
+        raise Refused("receipt_malformed", str(e)) from None
+    if not (isinstance(item, list) and len(item) == 4 and isinstance(item[0], bytes)
+            and isinstance(item[3], bytes) and (isinstance(item[2], bytes) or item[2] == Simple(22))):
+        raise Refused("receipt_malformed", "not a COSE_Sign1")
+    return {"protected_bytes": item[0], "protected": d6_protected_header(item[0]),
+            "unprotected": _pairs_dict(item[1]), "payload": item[2] if isinstance(item[2], bytes) else None,
+            "signature": item[3]}
+
+
+def sig_structure(protected: bytes, payload: bytes) -> bytes:
+    return cbor_encode(["Signature1", protected, b"", payload])
+
+
+def inclusion_proof(parts: dict):
+    """D10.1, D10.3: exactly one inclusion proof, bstr .cbor [index, inclusion-path, ? ts-leaf-data],
+    every path element 32 bytes. Returns (index, path, ts-leaf-data)."""
+    vdp = parts["unprotected"].get(LABEL_VDP)
+    proofs = _pairs_dict(vdp).get(-1) if isinstance(vdp, list) else None
+    if not isinstance(proofs, list) or len(proofs) != 1:
+        raise Refused("receipt_malformed", "a Forestrie receipt carries exactly one inclusion proof at 396 -> -1")
+    if not isinstance(proofs[0], bytes):
+        raise Refused("receipt_malformed", "the inclusion proof is not a byte string (the -00 map form)")
+    try:
+        content, off = d6_item(proofs[0], 0, 0)
+        if off != len(proofs[0]):
+            raise Refused("receipt_malformed", "bytes after the inclusion proof")
+    except Refused as e:
+        raise Refused("receipt_malformed", str(e)) from None
+    if not (isinstance(content, list) and len(content) in (2, 3) and is_uint(content[0])
+            and not isinstance(content[0], Simple) and isinstance(content[1], list)
+            and (len(content) == 2 or isinstance(content[2], bytes))):
+        raise Refused("receipt_malformed", "not [index, inclusion-path, ? ts-leaf-data]")
+    if not all(isinstance(x, bytes) and len(x) == 32 for x in content[1]):
+        raise Refused("receipt_malformed", "a path element that is not 32 bytes")
+    return content[0], content[1], content[2] if len(content) == 3 else b""
+
+
+def verify_inclusion(receipt: bytes, entry_digest: bytes, sealer) -> dict:
+    """Verify a Forestrie receipt of inclusion for an entry, as every Forestrie verifier does:
+    parse, vds, crit, a detached payload, one proof, ts-leaf-data, the 62 bound, then the leaf, the
+    peak and the signature. Returns the index, the idtimestamp and the peak."""
+    parts = receipt_parts(receipt)
+    check_vds(parts["protected"], None)
+    check_crit(parts["protected"], (LABEL_ALG, LABEL_KID, LABEL_VDS))
+    if parts["payload"] is not None:
+        raise Refused("receipt_malformed", "an attached payload (D10.2)")
+    index, path, ts_leaf_data = inclusion_proof(parts)
+    idtimestamp = read_ts_leaf_data(ts_leaf_data)
+    peak = included_root(index, leaf_value(index, ts_leaf_data, entry_digest), path)
+    if parts["protected"].get(LABEL_ALG) != ES256_ALG or not es256_verify(
+            sealer, sig_structure(parts["protected_bytes"], peak), parts["signature"]):
+        raise Refused("signature_invalid")
+    return {"index": index, "idtimestamp": idtimestamp, "peak": peak}
+
+
+def verify_peak_receipt(receipt: bytes, peak: bytes, sealer) -> int:
+    """D9: a peak receipt is a complete receipt of inclusion with an empty path, verified with the
+    generic primitive: the node value is the peak. Returns its index."""
+    parts = receipt_parts(receipt)
+    check_vds(parts["protected"], None)
+    if parts["payload"] is not None:
+        raise Refused("receipt_malformed", "an attached payload")
+    index, path, _ = inclusion_proof(parts)
+    if path:
+        raise Refused("receipt_malformed", "a peak receipt has an empty path")
+    if not es256_verify(sealer, sig_structure(parts["protected_bytes"], peak), parts["signature"]):
+        raise Refused("signature_invalid")
+    return index
+
+
+def entry_digest_of(entry: dict) -> bytes:
+    if entry["kind"] == "grant":
+        return grant_entry_digest(entry["grant"])
+    return statement_entry_digest(bytes.fromhex(entry["statement_hex"]))
+
+
+def transparent_statement_verdict(row: dict, keys: dict) -> dict:
+    """D5: receipts ride at 394 as an array. A Forestrie-Grant carries exactly one; for any other
+    transparent statement the verifier picks out the receipt its trusted sealer key id names. The
+    entry-digest comes from the artifact: D2's data-hash, which replaces the unprotected header,
+    for a statement; the inner hash of the grant at -65538 for a grant (D3)."""
+    sealer, kid = es256_key(keys["sealer"]), bytes.fromhex(keys["sealer"]["kid_hex"])
+    try:
+        data = bytes.fromhex(row["transparent_statement_hex"])
+        envelope = statement_envelope(data)
+        unprotected = _lenient_item(envelope["unprotected"], 0)[0]
+        receipts = unprotected.get(LABEL_RECEIPTS)
+        if not isinstance(receipts, list) or not receipts or not all(isinstance(r, bytes) for r in receipts):
+            raise Refused("receipt_count", "no receipts at 394")
+        if row["kind"] == "grant":
+            if len(receipts) != 1:
+                raise Refused("receipt_count", f"{len(receipts)} receipts on a Forestrie-Grant")
+            grant = cbor_decode(bytes(unprotected[LABEL_GRANT]))
+            entry_digest = hashlib.sha256(
+                bytes(grant[1]) + pad_grant32(bytes(grant[3])) + u64_be(grant[4]) + u64_be(grant[5])
+                + bytes(grant[2]) + bytes(grant[6])).digest()
+            chosen = 0
+        else:
+            entry_digest = hashlib.sha256(data_hash_input(envelope)).digest()
+            ours = [i for i, r in enumerate(receipts) if _receipt_kid(bytes(r)) == kid]
+            if len(ours) != 1:
+                raise Refused("receipt_count", "no single receipt from the trusted sealer")
+            chosen = ours[0]
+        verify_inclusion(bytes(receipts[chosen]), entry_digest, sealer)
+        return {"result": "accept", "receipt_index": chosen, "entry_digest_hex": entry_digest.hex()}
+    except Refused as e:
+        return {"result": "reject", "reason": e.reason}
+
+
+def _receipt_kid(receipt: bytes):
+    try:
+        return receipt_parts(receipt)["protected"].get(LABEL_KID)
+    except Refused:
+        return None
+
+
+def es256_key(k: dict):
+    return int(k["public_x_hex"], 16), int(k["public_y_hex"], 16)
+
+
+def _verdict(fn):
+    try:
+        out = fn()
+        return dict({"result": "accept"}, **(out or {}))
+    except Refused as e:
+        return {"result": "reject", "reason": e.reason}
+
+
+# --- the checks ---------------------------------------------------------------------------------
+
+def check_known_answers() -> int:
+    """The draft's own known answers (tools/known-answers.json at the -01 tag), recomputed from the
+    draft's algorithms: MMR(39) with leaf n = leaf_value(i, b"", SHA-256(be8(n))), inclusion
+    proofs, consistency proofs, and the confusable sizes the fold accepts."""
+    name = "mmr-profile-01-known-answers.json"
+    ka, bad = load(name), 0
+    leaf_indexes = [i for i in range(39) if index_height(i) == 0]
+    nodes = mmr_nodes([leaf_value(i, b"", hashlib.sha256(u64_be(n)).digest()) for n, i in enumerate(leaf_indexes)])
+    hexes = [x.hex() for x in nodes]
+
+    def problem(what):
+        nonlocal bad
+        print(f"{name}: {what}")
+        bad += 1
+
+    if ka["mmr39"]["nodes"] != hexes or ka["mmr39"]["heights"] != [index_height(i) for i in range(39)]:
+        problem("mmr39 nodes or heights differ from the tree the draft's algorithms build")
+    if ka["mmr39"]["leaves"] != len(leaf_indexes):
+        problem("mmr39 leaf count")
+    for row in ka["inclusion"]:
+        path = inclusion_proof_path(row["index"], row["size"] - 1)
+        root = included_root(row["index"], nodes[row["index"]], [nodes[k] for k in path])
+        if (row["path_indices"] != path or row["path"] != [hexes[k] for k in path] or row["node"] != hexes[row["index"]]
+                or row["root"] != root.hex() or root not in [nodes[p] for p in peaks(row["size"] - 1)]):
+            problem(f"inclusion of {row['index']} at size {row['size']}")
+    for row in ka["consistency"] + ka["confusable_sizes"]:
+        s1 = row["sizefrom"]
+        s2 = row.get("sizeto", row.get("honest_sizeto"))
+        origin = peaks(s1 - 1) if s1 else []
+        acc = [nodes[p] for p in origin]
+        proofs = [[nodes[k] for k in inclusion_proof_path(p, s2 - 1)] for p in origin]
+        declared = row.get("declared_sizeto", s2)
+        try:
+            roots, nright = consistent_roots(s1, declared, acc, proofs)
+        except ValueError as e:
+            problem(f"consistency {s1} -> {declared}: the fold refuses it: {e}")
+            continue
+        if [r.hex() for r in roots] != row["roots"] or nright != row["right_peaks_required"]:
+            problem(f"consistency {s1} -> {declared}: roots or right-peak count")
+        if "accumulatorto" in row:
+            target = [hexes[p] for p in peaks(s2 - 1)]
+            if (row["accumulatorfrom"] != [a.hex() for a in acc] or row["proofs"] != [[x.hex() for x in p] for p in proofs]
+                    or row["accumulatorto"] != target or [r.hex() for r in roots] != target[:len(roots)]):
+                problem(f"consistency {s1} -> {s2}: accumulators or proofs")
+        elif row.get("fold_accepts") is not True:
+            problem(f"confusable {s1} -> {declared}: the fold accepts it")
+    return bad
+
+
+def check_kat39() -> int:
+    """KAT-39 is the working group's tree (its nodes are the known answers' MMR(39)), and every
+    protected-header row carries the verdict D6 and D7 give it."""
+    name = "checkpoint-receipt-kat39.json"
+    kat, ka, bad = load(name), load("mmr-profile-01-known-answers.json"), 0
+    tree = kat["tree"]
+    if tree["nodes_hex"] != ka["mmr39"]["nodes"]:
+        print(f"{name}: tree.nodes_hex is not the known answers' MMR(39)")
+        bad += 1
+    for size, a in tree["accumulators"].items():
+        if a["peak_indices"] != peaks(int(size) - 1) or a["peaks_hex"] != [tree["nodes_hex"][p] for p in a["peak_indices"]]:
+            print(f"{name}: tree.accumulators[{size}]")
+            bad += 1
+    for row in kat["protected_headers"]:
+        got = consistency_header_verdict(bytes.fromhex(row["hex"]))
+        if got != row["expect"]:
+            print(f"{name}: protected_headers {row['name']!r}: expect {row['expect']}, D6 and D7 give {got}")
+            bad += 1
+    for row in kat["receipts"] + kat["receipt_negatives"] + kat["receipt_chains"]:
+        got = consistency_header_verdict(bytes.fromhex(row["protected_header_hex"]))
+        if got["result"] == "reject":
+            print(f"{name}: {row['name']!r}: its protected header gives {got}")
+            bad += 1
+    return bad
+
+
+def check_leaf_vectors() -> int:
+    bad = 0
+    for v in load("leaf_vectors.json"):
+        inner = hashlib.sha256(inner_preimage(v)).digest()
+        ts_leaf_data = forestrie_ts_leaf_data(pad_left(bytes.fromhex(v["idtimestamp_hex"]), 8))
+        leaf = leaf_value(v["mmr_index"], ts_leaf_data, inner)
+        for field, got in (("expected_inner_hex", inner.hex()), ("ts_leaf_data_hex", ts_leaf_data.hex()),
+                           ("expected_leaf_hex", leaf.hex())):
+            if v[field] != got:
+                print(f"leaf_vectors.json: {v['description']!r}: {field} is {v[field]}, recomputed {got}")
+                bad += 1
+    return bad
+
+
+def check_mmr_profile_01() -> int:
+    """mmr-profile-01.json: every section recomputed from its bytes and fields."""
+    name = "mmr-profile-01.json"
+    v, bad = load(name), 0
+
+    def problem(section, row, what):
+        nonlocal bad
+        print(f"{name}: {section} {row.get('name', '')!r}: {what}")
+        bad += 1
+
+    keys = v["keys"]
+    for k in keys.values():
+        d = int(k["private_hex"], 16)
+        if p256_mul(d, P256_G) != es256_key(k):
+            problem("keys", k, "the public key is not the private scalar's")
+    sealer = es256_key(keys["sealer"])
+
+    for row in v["leaf_values"]:
+        got = leaf_value(row["mmr_index"], bytes.fromhex(row["ts_leaf_data_hex"]), bytes.fromhex(row["entry_digest_hex"]))
+        if got.hex() != row["leaf_hex"]:
+            problem("leaf_values", row, f"leaf is {row['leaf_hex']}, recomputed {got.hex()}")
+        if "entry_bytes_utf8" in row and hashlib.sha256(row["entry_bytes_utf8"].encode()).hexdigest() != row["entry_digest_hex"]:
+            problem("leaf_values", row, "entry_digest_hex is not SHA-256 of entry_bytes_utf8")
+
+    for row in v["ts_leaf_data"]:
+        got = _verdict(lambda: {"idtimestamp_hex": read_ts_leaf_data(bytes.fromhex(row["ts_leaf_data_hex"])).hex()})
+        if got != row["expect"]:
+            problem("ts_leaf_data", row, f"expect {row['expect']}, got {got}")
+
+    for row in v["statements"]:
+        got = _verdict(lambda: {"entry_digest_hex": statement_entry_digest(bytes.fromhex(row["statement_hex"])).hex()})
+        if got != row["expect"]:
+            problem("statements", row, f"expect {row['expect']}, got {got}")
+
+    log = v["log"]
+    leaves = []
+    for e in log["entries"]:
+        ts_leaf_data = forestrie_ts_leaf_data(bytes.fromhex(e["idtimestamp_hex"]))
+        digest = entry_digest_of(e)
+        leaf = leaf_value(e["mmr_index"], ts_leaf_data, digest)
+        if (e["ts_leaf_data_hex"], e["entry_digest_hex"], e["leaf_hex"]) != (ts_leaf_data.hex(), digest.hex(), leaf.hex()):
+            problem("log.entries", e, "ts-leaf-data, entry-digest or leaf does not recompute")
+        if e["mmr_index"] != len(mmr_nodes(leaves)):
+            problem("log.entries", e, "mmr_index is not where the leaf lands")
+        leaves.append(leaf)
+    nodes = mmr_nodes(leaves)
+    accumulator = [nodes[p] for p in peaks(len(nodes) - 1)]
+    if (log["nodes_hex"] != [x.hex() for x in nodes] or log["size"] != len(nodes)
+            or log["accumulator"] != {"peak_indices": peaks(len(nodes) - 1), "peaks_hex": [x.hex() for x in accumulator]}):
+        problem("log", {}, "nodes, size or accumulator do not recompute from the entries")
+
+    cp = v["checkpoint"]
+    try:
+        parts = receipt_parts(bytes.fromhex(cp["receipt_hex"]))
+        if consistency_header_verdict(parts["protected_bytes"]) != {"result": "accept", "tree_size_2": log["size"]}:
+            raise Refused("checkpoint", "protected header")
+        proofs = _pairs_dict(parts["unprotected"][LABEL_VDP])[-2]
+        size1, size2, paths, right = cbor_decode(bytes(proofs[0]))
+        roots, nright = consistent_roots(size1, size2, [], paths)
+        if len(proofs) != 1 or size1 != 0 or size2 != log["size"] or nright != len(right) or roots + right != accumulator:
+            raise Refused("checkpoint", "the consistency proof does not reach the accumulator from the empty tree")
+        if not es256_verify(sealer, sig_structure(parts["protected_bytes"], b"".join(accumulator)), parts["signature"]):
+            raise Refused("checkpoint", "signature")
+        carried = parts["unprotected"][LABEL_PEAK_RECEIPTS]
+        if [bytes(r).hex() for r in carried] != [p["receipt_hex"] for p in v["peak_receipts"]]:
+            raise Refused("checkpoint", "-65931 does not carry the peak receipts, in accumulator order")
+    except (Refused, ValueError, KeyError, TypeError) as e:
+        problem("checkpoint", cp, str(e))
+    for row, peak_index, peak in zip(v["peak_receipts"], peaks(len(nodes) - 1), accumulator):
+        got = _verdict(lambda: {"index": verify_peak_receipt(bytes.fromhex(row["receipt_hex"]), peak, sealer)})
+        if got != {"result": "accept", "index": peak_index} or row["peak_index"] != peak_index or row["peak_hex"] != peak.hex():
+            problem("peak_receipts", row, f"does not verify as the receipt of peak {peak_index}: {got}")
+    if len(v["peak_receipts"]) != len(accumulator):
+        problem("peak_receipts", {}, "one per accumulator peak")
+
+    for row in v["inclusion_receipts"]:
+        got = _verdict(lambda: {"peak_hex": verify_inclusion(bytes.fromhex(row["receipt_hex"]), entry_digest_of(row["entry"]), sealer)["peak"].hex()})
+        if got != row["expect"]:
+            problem("inclusion_receipts", row, f"expect {row['expect']}, got {got}")
+
+    for row in v["inclusion_paths"]:
+        got = _verdict(lambda: {"path_indices": inclusion_proof_path(row["index"], row["tree_size"] - 1)})
+        if got != row["expect"]:
+            problem("inclusion_paths", row, f"expect {row['expect']}, got {got}")
+
+    for row in v["path_bounds"]:
+        got = _verdict(lambda: {"root_hex": included_root(row["index"], bytes.fromhex(row["node_hex"]),
+                                                          [bytes.fromhex(x) for x in row["path_hex"]]).hex()})
+        if got != row["expect"] or index_height(row["index"]) + len(row["path_hex"]) != row["height_plus_path"]:
+            problem("path_bounds", row, f"expect {row['expect']}, got {got}")
+
+    for row in v["transparent_statements"]:
+        got = transparent_statement_verdict(row, keys)
+        if got != row["expect"]:
+            problem("transparent_statements", row, f"expect {row['expect']}, got {got}")
+    return bad
+
+
 def _flip(hex_string: str, at: int = -2) -> str:
     """Change one byte of a hex string."""
     i = len(hex_string) + at if at < 0 else at
@@ -1856,6 +2652,7 @@ def main() -> int:
         return self_test()
     bad = check_leaf_vectors() + check_grant_vectors() + check_voucher_vector() + check_ks256_low_s_vector()
     bad += check_delegated_spend_statements() + check_payment_nonce() + check_leaf_salt()
+    bad += check_known_answers() + check_kat39() + check_mmr_profile_01()
     if os.path.exists(os.path.join(FIXTURES, "grant_vectors_negative.json")):
         bad += check_negative_vectors()
     else:

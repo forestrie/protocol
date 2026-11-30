@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+"""Generate the MMR profile -01 fixtures under vectors/fixtures/.
+
+    gen-mmr-profile-01-vectors.py          write the fixtures
+    gen-mmr-profile-01-vectors.py --check  exit 1 if a fixture would change
+
+Standard library only, and deterministic: every key is SHA-256 of a label
+reduced mod n, and every ES256 signature is RFC 6979 with SHA-256, so
+rerunning reproduces the bytes. The MMR and encoding primitives come from
+scripts/check-vectors.py, which checks them against the working group's
+known answers. The expected results below are written out by hand from
+ADR-0072, and check-vectors.py recomputes each one from the bytes.
+
+- mmr-profile-01.json: ADR-0072 D1 to D10, under
+  draft-ietf-scitt-receipts-mmr-profile-01
+- leaf_vectors.json: the grant leaf vectors, refrozen to the -01 leaf (D1, D3)
+"""
+import hashlib
+import hmac
+import importlib.util
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURES = os.path.join(ROOT, "vectors", "fixtures")
+
+sys.dont_write_bytecode = True  # importing check-vectors.py must leave no __pycache__ behind
+_spec = importlib.util.spec_from_file_location("check_vectors", os.path.join(ROOT, "scripts", "check-vectors.py"))
+cv = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cv)
+
+LABEL_PREFIX = "protocol vectors mmr-profile-01: "
+enc = cv.cbor_encode
+NIL = b"\xf6"
+TAG18 = b"\xd2"
+
+
+def rfc6979_sign(d: int, msg: bytes) -> bytes:
+    """Deterministic ES256 (RFC 6979, HMAC-SHA256) over SHA-256(msg), normalised to low s; r || s."""
+    n = cv.P256_N
+    e = int.from_bytes(hashlib.sha256(msg).digest(), "big")
+    x, h = d.to_bytes(32, "big"), (e % n).to_bytes(32, "big")
+    v, k_ = b"\x01" * 32, b"\x00" * 32
+    k_ = hmac.new(k_, v + b"\x00" + x + h, hashlib.sha256).digest()
+    v = hmac.new(k_, v, hashlib.sha256).digest()
+    k_ = hmac.new(k_, v + b"\x01" + x + h, hashlib.sha256).digest()
+    v = hmac.new(k_, v, hashlib.sha256).digest()
+    while True:
+        v = hmac.new(k_, v, hashlib.sha256).digest()
+        k = int.from_bytes(v, "big")
+        if 1 <= k < n:
+            r = cv.p256_mul(k, cv.P256_G)[0] % n
+            s = pow(k, -1, n) * (e + r * d) % n
+            if r and s:
+                if s > n // 2:
+                    s = n - s
+                return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+        k_ = hmac.new(k_, v + b"\x00", hashlib.sha256).digest()
+        v = hmac.new(k_, v, hashlib.sha256).digest()
+
+
+class Key:
+    def __init__(self, role: str):
+        self.label = LABEL_PREFIX + role
+        self.d = int.from_bytes(hashlib.sha256(self.label.encode()).digest(), "big") % cv.P256_N
+        self.pub = cv.p256_mul(self.d, cv.P256_G)
+        self.kid = hashlib.sha256((self.label + " kid").encode()).digest()[:16]
+
+    def sign(self, msg: bytes) -> bytes:
+        sig = rfc6979_sign(self.d, msg)
+        assert cv.es256_verify(self.pub, msg, sig)
+        return sig
+
+    def json(self):
+        return {"label": self.label, "private_hex": f"{self.d:064x}", "public_x_hex": f"{self.pub[0]:064x}",
+                "public_y_hex": f"{self.pub[1]:064x}", "kid_hex": self.kid.hex()}
+
+
+SEALER = Key("sealer")
+SIGNER = Key("statement signer")
+OWNER = Key("grant owner")
+FOREIGN = Key("another transparency service")
+
+GRANT = {
+    "log_id_hex": "000102030405060708090a0b0c0d0e0f",
+    "grant_flags_hex": "0000000000000001",
+    "max_height": 1000,
+    "min_growth": 1,
+    "owner_log_id_hex": "101112131415161718191a1b1c1d1e1f",
+    "grant_data_hex": "abcd",
+}
+IDTIMESTAMP_BASE = 0x019AD40000000000
+CONTENT_1 = b"content-1"
+
+
+def sign1(protected: bytes, payload, key: Key, unprotected=None, detached: bytes = None, tagged=False) -> bytes:
+    """A COSE_Sign1 over `protected` (encoded map bytes). `payload` None is nil, signed over `detached`."""
+    signed = payload if payload is not None else detached
+    sig = key.sign(cv.sig_structure(protected, signed))
+    body = b"\x84" + enc(protected) + enc(unprotected or {}) + (enc(payload) if payload is not None else NIL) + enc(sig)
+    return (TAG18 if tagged else b"") + body
+
+
+def statement(text: str, unprotected=None, tagged=False) -> bytes:
+    return sign1(enc({1: cv.ES256_ALG, 4: SIGNER.kid}), text.encode(), SIGNER, unprotected, tagged=tagged)
+
+
+def ts_for(n: int) -> bytes:
+    return cv.forestrie_ts_leaf_data((IDTIMESTAMP_BASE + n).to_bytes(8, "big"))
+
+
+def accept(**fields):
+    return dict({"result": "accept"}, **fields)
+
+
+def reject(reason: str):
+    return {"result": "reject", "reason": reason}
+
+
+def leaf_values():
+    content = hashlib.sha256(CONTENT_1).digest()
+    rows = []
+    for ts in (b"", bytes.fromhex("010102030405060708")):
+        for i in (0, 7):
+            rows.append({"name": f"appendix-a/{'empty' if not ts else '0x01-0102030405060708'}/at-{i}",
+                         "source": "draft -01 Appendix A", "mmr_index": i, "ts_leaf_data_hex": ts.hex(),
+                         "entry_bytes_utf8": CONTENT_1.decode(), "entry_digest_hex": content.hex(),
+                         "leaf_hex": cv.leaf_value(i, ts, content).hex()})
+    ts = ts_for(1)
+    for i in (0, 1, 7, 38, 4294967295):
+        rows.append({"name": f"forestrie/at-{i}", "source": "ADR-0072 D1", "mmr_index": i,
+                     "ts_leaf_data_hex": ts.hex(), "entry_bytes_utf8": CONTENT_1.decode(),
+                     "entry_digest_hex": content.hex(), "leaf_hex": cv.leaf_value(i, ts, content).hex()})
+    return rows
+
+
+def ts_leaf_data_rows():
+    idts = bytes.fromhex("0102030405060708")
+    return [
+        {"name": "accept/version-1", "ts_leaf_data_hex": (b"\x01" + idts).hex(),
+         "expect": accept(idtimestamp_hex=idts.hex()), "note": "0x01 then the 8-byte idtimestamp, big-endian"},
+        {"name": "reject/empty", "ts_leaf_data_hex": "", "expect": reject("ts_leaf_data_unsupported"),
+         "note": "a proof without ts-leaf-data; a generic -01 verifier reads it as empty"},
+        {"name": "reject/version-2", "ts_leaf_data_hex": (b"\x02" + idts).hex(),
+         "expect": reject("ts_leaf_data_unsupported"), "note": "a later version byte is a new massif format"},
+        {"name": "reject/8-bytes", "ts_leaf_data_hex": (b"\x01" + idts[:7]).hex(),
+         "expect": reject("ts_leaf_data_unsupported"), "note": "one byte short"},
+        {"name": "reject/10-bytes", "ts_leaf_data_hex": (b"\x01" + idts + b"\x00").hex(),
+         "expect": reject("ts_leaf_data_unsupported"), "note": "one byte long; nothing else belongs in version 1"},
+    ]
+
+
+def statements():
+    s = statement("log entry 1")
+    protected_item = enc(enc({1: cv.ES256_ALG, 4: SIGNER.kid}))
+    payload_item = enc(b"log entry 1")
+    sig_item = s[len(s) - 66:]
+    assert s == b"\x84" + protected_item + b"\xa0" + payload_item + sig_item
+    digest = hashlib.sha256(TAG18 + s).hexdigest()
+    prot_content = enc({1: cv.ES256_ALG, 4: SIGNER.kid})
+
+    def bstr_raw(content: bytes) -> bytes:
+        return enc(content)
+
+    unordered = b"\xa2\x04" + enc(SIGNER.kid) + b"\x01\x26"
+    s_unordered = sign1(unordered, b"log entry 1", SIGNER)
+    s_nil = sign1(prot_content, None, SIGNER, detached=b"log entry 1")
+    s_empty = sign1(prot_content, b"", SIGNER)
+    webauthn = sign1(enc({1: cv.WEBAUTHN_ALG, 4: SIGNER.kid}), b"log entry 1", SIGNER)
+    rows = [
+        ("accept/untagged", s, accept(entry_digest_hex=digest), "the statement as most clients submit it"),
+        ("accept/tagged", TAG18 + s, accept(entry_digest_hex=digest),
+         "the same statement with tag 18: one statement, one entry-digest"),
+        ("accept/unprotected-label", sign1(prot_content, b"log entry 1", SIGNER, {-70000: b"\x01"}),
+         accept(entry_digest_hex=digest), "the same statement with a label in its unprotected header, which is not committed (D4)"),
+        ("accept/nil-payload", s_nil, accept(entry_digest_hex=hashlib.sha256(TAG18 + s_nil).hexdigest()),
+         "a detached payload: the data-hash input carries f6"),
+        ("accept/empty-payload", s_empty, accept(entry_digest_hex=hashlib.sha256(TAG18 + s_empty).hexdigest()),
+         "an empty attached payload: the input carries 40, so its digest differs from the nil payload's"),
+        ("accept/protected-header-not-deterministic", s_unordered,
+         accept(entry_digest_hex=hashlib.sha256(TAG18 + s_unordered).hexdigest()),
+         "{4: kid, 1: -7}: admission does not require key order inside a submitted protected header; it is hashed as submitted"),
+        ("reject/array-head-not-shortest", b"\x98\x04" + s[1:], reject("envelope_not_shortest_form"),
+         "the outer array head as 98 04"),
+        ("reject/tag-head-not-shortest", b"\xd8\x12" + s, reject("envelope_not_shortest_form"), "tag 18 as d8 12"),
+        ("reject/protected-head-not-shortest", b"\x84\x58" + bytes([len(prot_content)]) + prot_content + s[1 + len(protected_item):],
+         reject("envelope_not_shortest_form"), "the protected byte string's length as a 1-byte argument"),
+        ("reject/indefinite-array", b"\x9f" + s[1:] + b"\xff", reject("envelope_not_shortest_form"),
+         "the outer array indefinite-length"),
+        ("reject/indefinite-payload", b"\x84" + protected_item + b"\xa0" + b"\x5f\x45log e\x46ntry 1\xff" + sig_item,
+         reject("envelope_not_shortest_form"), "the payload an indefinite-length byte string of two chunks"),
+        ("reject/three-elements", b"\x83" + protected_item + b"\xa0" + payload_item, reject("envelope_malformed"),
+         "no signature"),
+        ("reject/five-elements", b"\x85" + s[1:] + b"\x40", reject("envelope_malformed"), "a fifth element"),
+        ("reject/protected-not-a-byte-string", b"\x84" + prot_content + b"\xa0" + payload_item + sig_item,
+         reject("envelope_malformed"), "the protected header as a bare map"),
+        ("reject/unprotected-not-a-map", b"\x84" + protected_item + b"\x80" + payload_item + sig_item,
+         reject("envelope_malformed"), "the unprotected header as an array"),
+        ("reject/payload-not-a-byte-string", b"\x84" + protected_item + b"\xa0" + b"\x00" + sig_item,
+         reject("envelope_malformed"), "the payload as an integer"),
+        ("reject/tag-98", b"\xd8\x62" + s, reject("envelope_malformed"), "a COSE_Sign tag, not tag 18"),
+        ("reject/trailing-byte", s + b"\x00", reject("envelope_malformed"), "one byte after the statement"),
+        ("reject/truncated", s[:-1], reject("envelope_malformed"), "the last byte of the signature missing"),
+        ("reject/protected-not-well-formed", b"\x84" + bstr_raw(b"\xa2\x01\x26\x04") + b"\xa0" + payload_item + sig_item,
+         reject("protected_header_invalid"), "a map of two pairs whose second value is missing"),
+        ("reject/protected-not-a-map", b"\x84" + bstr_raw(b"\x81\x01") + b"\xa0" + payload_item + sig_item,
+         reject("protected_header_invalid"), "the protected header is an array"),
+        ("reject/protected-duplicate-label", b"\x84" + bstr_raw(prot_content[:1].replace(b"\xa2", b"\xa3") + prot_content[1:] + b"\x01\x26")
+         + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"), "label 1 twice"),
+        ("reject/protected-trailing-bytes", b"\x84" + bstr_raw(prot_content + b"\x00") + b"\xa0" + payload_item + sig_item,
+         reject("protected_header_invalid"), "a byte after the protected map, inside its byte string"),
+        ("reject/webauthn-alg", webauthn, reject("webauthn_entry_unsupported"),
+         "an entry whose own alg is -65800: its signer could not be verified from committed bytes (D4)"),
+    ]
+    return [{"name": n, "statement_hex": b.hex(), "expect": e, "note": note} for n, b, e, note in rows]
+
+
+def log():
+    entries, leaves = [], []
+    texts = {1: "log entry 1", 2: "log entry 2", 3: "log entry 3", 4: "log entry 4", 5: "log entry 5", 6: "log entry 6"}
+    for n in range(7):
+        i = len(cv.mmr_nodes(leaves))
+        ts = ts_for(n)
+        if n == 0:
+            e = {"leaf_ordinal": n, "mmr_index": i, "kind": "grant", "grant": GRANT}
+            digest = cv.grant_entry_digest(GRANT)
+        else:
+            s = statement(texts[n])
+            e = {"leaf_ordinal": n, "mmr_index": i, "kind": "statement", "statement_hex": s.hex()}
+            digest = cv.statement_entry_digest(s)
+        leaf = cv.leaf_value(i, ts, digest)
+        e.update({"idtimestamp_hex": ts[1:].hex(), "ts_leaf_data_hex": ts.hex(), "entry_digest_hex": digest.hex(),
+                  "leaf_hex": leaf.hex()})
+        entries.append(e)
+        leaves.append(leaf)
+    nodes = cv.mmr_nodes(leaves)
+    pk = cv.peaks(len(nodes) - 1)
+    return entries, nodes, pk
+
+
+def peak_receipt_protected(vds=3, kid=True) -> bytes:
+    h = {1: cv.ES256_ALG}
+    if kid:
+        h[4] = SEALER.kid
+    if vds is not None:
+        h[395] = vds
+    return enc(h)
+
+
+def receipt(protected: bytes, proofs, signature: bytes, payload: bytes = None) -> bytes:
+    """A receipt of inclusion: `proofs` is the value at 396 -> -1 (a list of encoded proofs, as written)."""
+    return TAG18 + b"\x84" + enc(protected) + enc({396: {-1: proofs}}) + (enc(payload) if payload is not None else NIL) + enc(signature)
+
+
+def proof(index: int, path, ts: bytes = None) -> bytes:
+    return enc([index, list(path)] + ([ts] if ts is not None else []))
+
+
+def entry_ref(e: dict, statement_hex: str = None) -> dict:
+    if e["kind"] == "grant":
+        return {"kind": "grant", "grant": e["grant"], "entry_digest_hex": e["entry_digest_hex"]}
+    return {"kind": "statement", "statement_hex": statement_hex or e["statement_hex"],
+            "entry_digest_hex": e["entry_digest_hex"]}
+
+
+def fixture():
+    entries, nodes, pk = log()
+    by_index = {e["mmr_index"]: e for e in entries}
+    accumulator = [nodes[p] for p in pk]
+    size = len(nodes)
+
+    # D9: one peak receipt per accumulator peak, each a complete receipt of inclusion with an empty path.
+    ph = peak_receipt_protected()
+    peak_sigs = {p: SEALER.sign(cv.sig_structure(ph, nodes[p])) for p in pk}
+    peak_receipts = []
+    for p in pk:
+        ts = bytes.fromhex(by_index[p]["ts_leaf_data_hex"]) if p in by_index else None
+        peak_receipts.append({"name": f"peak/{p}", "peak_index": p, "peak_hex": nodes[p].hex(),
+                              "receipt_hex": receipt(ph, [proof(p, [], ts)], peak_sigs[p]).hex()})
+
+    # The checkpoint that carries them: a receipt of consistency from the empty tree.
+    cp_protected = enc({1: cv.ES256_ALG, 395: 3, -65933: size})
+    cp_proof = enc([0, size, [], accumulator])
+    cp_sig = SEALER.sign(cv.sig_structure(cp_protected, b"".join(accumulator)))
+    cp_unprotected = {396: {-2: [cp_proof]}, -65931: [bytes.fromhex(r["receipt_hex"]) for r in peak_receipts]}
+    checkpoint = TAG18 + b"\x84" + enc(cp_protected) + enc(cp_unprotected) + NIL + enc(cp_sig)
+
+    def peak_of(i):
+        return next(p for p in pk if p >= i)
+
+    def mint(i, ts=..., path=None, proofs=None, **kw):
+        """A receipt minted from the peak receipt over i's peak by replacing its inclusion proof."""
+        e = by_index.get(i)
+        if ts is ...:
+            ts = bytes.fromhex(e["ts_leaf_data_hex"]) if e else None
+        path = [nodes[k] for k in cv.inclusion_proof_path(i, size - 1)] if path is None else path
+        p = peak_of(i)
+        return receipt(kw.get("protected", ph), proofs or [proof(i, path, ts)], kw.get("sig", peak_sigs[p]),
+                       kw.get("payload")).hex()
+
+    s3 = by_index[3]
+    s3_bytes = bytes.fromhex(s3["statement_hex"])
+    s3_ts = bytes.fromhex(s3["ts_leaf_data_hex"])
+    path3 = [nodes[k] for k in cv.inclusion_proof_path(3, size - 1)]
+    vds2 = peak_receipt_protected(vds=2)
+    novds = peak_receipt_protected(vds=None)
+    tampered_ts = cv.forestrie_ts_leaf_data((int.from_bytes(s3_ts[1:], "big") + 1).to_bytes(8, "big"))
+
+    # The 62 bound (D10.4): the grant's leaf at index 0 under 62 or 63 siblings, its peak signed.
+    siblings = [hashlib.sha256((LABEL_PREFIX + f"sibling {k}").encode()).digest() for k in range(63)]
+    grant_leaf = bytes.fromhex(by_index[0]["leaf_hex"])
+    peak62 = cv.included_root(0, grant_leaf, siblings[:62])
+    sig62 = SEALER.sign(cv.sig_structure(ph, peak62))
+    grant_ts = bytes.fromhex(by_index[0]["ts_leaf_data_hex"])
+
+    inclusion = [
+        ("accept/grant-at-0", entry_ref(by_index[0]), mint(0), accept(peak_hex=nodes[peak_of(0)].hex()),
+         "a grant's leaf (D3) under peak 6"),
+        ("accept/statement-at-3", entry_ref(s3), mint(3), accept(peak_hex=nodes[6].hex()), "path [4, 2] to peak 6"),
+        ("accept/statement-at-3-entry-tagged", entry_ref(s3, (TAG18 + s3_bytes).hex()), mint(3),
+         accept(peak_hex=nodes[6].hex()), "the entry supplied with tag 18: the same entry-digest (D2)"),
+        ("accept/statement-at-3-entry-with-unprotected-label", entry_ref(
+            s3, sign1(enc({1: cv.ES256_ALG, 4: SIGNER.kid}), b"log entry 2", SIGNER, {-70000: b"\x01"}).hex()),
+         mint(3), accept(peak_hex=nodes[6].hex()), "the entry supplied with an unprotected label: not committed (D4)"),
+        ("accept/statement-at-7", entry_ref(by_index[7]), mint(7), accept(peak_hex=nodes[9].hex()), "path [8] to peak 9"),
+        ("accept/statement-at-10-peak-receipt", entry_ref(by_index[10]), peak_receipts[2]["receipt_hex"],
+         accept(peak_hex=nodes[10].hex()), "a leaf that is a peak: its peak receipt verifies as it is (D9)"),
+        ("accept/path-bound-62", entry_ref(by_index[0]), receipt(ph, [proof(0, siblings[:62], grant_ts)], sig62).hex(),
+         accept(peak_hex=peak62.hex()), "index_height(0) + 62 = 62, the bound; the peak at height 62 is signed"),
+        ("reject/path-bound-63", entry_ref(by_index[0]), receipt(ph, [proof(0, siblings, grant_ts)], sig62).hex(),
+         reject("path_too_long"), "index_height(0) + 63 = 63"),
+        ("reject/ts-leaf-data-absent", entry_ref(s3), mint(3, ts=None), reject("ts_leaf_data_unsupported"),
+         "the proof [3, path] without ts-leaf-data"),
+        ("reject/ts-leaf-data-version-2", entry_ref(s3), mint(3, ts=b"\x02" + s3_ts[1:]), reject("ts_leaf_data_unsupported"),
+         "version byte 0x02"),
+        ("reject/ts-leaf-data-8-bytes", entry_ref(s3), mint(3, ts=s3_ts[:8]), reject("ts_leaf_data_unsupported"),
+         "one byte short"),
+        ("reject/ts-leaf-data-10-bytes", entry_ref(s3), mint(3, ts=s3_ts + b"\x00"), reject("ts_leaf_data_unsupported"),
+         "one byte long"),
+        ("reject/ts-leaf-data-tampered", entry_ref(s3), mint(3, ts=tampered_ts), reject("signature_invalid"),
+         "a well-formed ts-leaf-data with another idtimestamp: the leaf, and so the peak, differ"),
+        ("reject/another-entry", entry_ref(by_index[4]), mint(3), reject("signature_invalid"),
+         "the receipt for index 3 with the entry at index 4"),
+        ("reject/attached-payload", entry_ref(s3), mint(3, payload=nodes[6]), reject("receipt_malformed"),
+         "the peak attached as the payload; the payload is always detached (D10.2)"),
+        ("reject/two-inclusion-proofs", entry_ref(s3),
+         mint(3, proofs=[proof(3, path3, s3_ts), proof(4, [nodes[k] for k in cv.inclusion_proof_path(4, size - 1)],
+                                                         bytes.fromhex(by_index[4]["ts_leaf_data_hex"]))]),
+         reject("receipt_malformed"), "proofs for indexes 3 and 4 under one peak; a Forestrie receipt carries one (D10.3)"),
+        ("reject/map-form-proof", entry_ref(s3), receipt(ph, [{1: 3, 2: path3}], peak_sigs[6]).hex(),
+         reject("receipt_malformed"), "the -00 inclusion proof, a {1: index, 2: path} map"),
+        ("reject/short-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1][:31]]), reject("receipt_malformed"),
+         "a 31-byte path element"),
+        ("reject/vds-2", entry_ref(s3), mint(3, protected=vds2, sig=SEALER.sign(cv.sig_structure(vds2, nodes[6]))),
+         reject("vds_unsupported"), "signed with vds 2"),
+        ("reject/vds-absent", entry_ref(s3), mint(3, protected=novds, sig=SEALER.sign(cv.sig_structure(novds, nodes[6]))),
+         reject("vds_unsupported"), "signed without vds (D7)"),
+    ]
+
+    inclusion_paths = [
+        {"name": f"index-{i}-size-{n}", "index": i, "tree_size": n, "expect": exp}
+        for i, n, exp in (
+            (0, 11, accept(path_indices=[1, 5])), (3, 11, accept(path_indices=[4, 2])), (7, 11, accept(path_indices=[8])),
+            (10, 11, accept(path_indices=[])), (7, 9, reject("incomplete_tree_size")), (3, 6, reject("incomplete_tree_size")),
+        )
+    ]
+
+    path_bounds = []
+    for i, k, exp in ((0, 62, accept(root_hex=peak62.hex())), (0, 63, reject("path_too_long")),
+                      (2, 61, accept(root_hex=cv.included_root(2, nodes[2], siblings[:61]).hex())),
+                      (2, 62, reject("path_too_long"))):
+        path_bounds.append({"name": f"index-{i}-path-{k}", "index": i, "height_plus_path": cv.index_height(i) + k,
+                            "node_hex": nodes[i].hex(), "path_hex": [x.hex() for x in siblings[:k]], "expect": exp})
+
+    # D5: receipts at 394.
+    s3_receipt = bytes.fromhex(mint(3))
+    foreign_protected = enc({1: cv.ES256_ALG, 4: FOREIGN.kid, 395: 2})
+    foreign_peak = hashlib.sha256((LABEL_PREFIX + "another service's root").encode()).digest()
+    foreign = TAG18 + b"\x84" + enc(foreign_protected) + enc({396: {-1: [enc([0, []])]}}) + NIL + enc(
+        FOREIGN.sign(cv.sig_structure(foreign_protected, foreign_peak)))
+    s3_signed = cv.statement_envelope(s3_bytes)
+
+    def transparent(receipts):
+        return (TAG18 + b"\x84" + s3_signed["protected"] + enc({394: receipts}) + s3_signed["payload"]
+                + s3_signed["signature"])
+
+    grant_inner = hashlib.sha256(cv.inner_preimage(GRANT)).digest()
+    grant_protected = enc({1: cv.ES256_ALG, 4: OWNER.kid})
+    grant_sig = OWNER.sign(cv.sig_structure(grant_protected, grant_inner))
+    grant_receipt = bytes.fromhex(mint(0))
+
+    def grant_artifact(receipts):
+        unprotected = {-65538: cv.encode_grant_payload(dict(GRANT, idtimestamp_hex=by_index[0]["idtimestamp_hex"])),
+                       394: receipts}
+        return TAG18 + b"\x84" + enc(grant_protected) + enc(unprotected) + enc(grant_inner) + enc(grant_sig)
+
+    transparent_statements = [
+        ("accept/statement-one-receipt", "statement", transparent([s3_receipt]),
+         accept(receipt_index=0, entry_digest_hex=s3["entry_digest_hex"]),
+         "the statement at index 3, tagged, with its receipt at 394; the entry-digest is the data-hash, which "
+         "replaces the unprotected header (D2)"),
+        ("accept/statement-foreign-receipt-first", "statement", transparent([foreign, s3_receipt]),
+         accept(receipt_index=1, entry_digest_hex=s3["entry_digest_hex"]),
+         "another service's receipt (vds 2, its own key id) first, the Forestrie receipt second: a verifier of a "
+         "statement that is not a Forestrie artifact picks out the receipt of its trusted sealer"),
+        ("accept/grant-one-receipt", "grant", grant_artifact([grant_receipt]),
+         accept(receipt_index=0, entry_digest_hex=by_index[0]["entry_digest_hex"]),
+         "a Forestrie-Grant: the grant's payload form at -65538, its one receipt at 394, no -65537; the "
+         "entry-digest is the inner hash (D3)"),
+        ("reject/grant-two-receipts", "grant", grant_artifact([grant_receipt, foreign]), reject("receipt_count"),
+         "a Forestrie-Grant carrying a second receipt: a Forestrie-Grant carries exactly one (D5)"),
+    ]
+
+    return {
+        "version": 1,
+        "description": "Forestrie's known answers for draft-ietf-scitt-receipts-mmr-profile-01 (ADR-0072): leaf "
+                       "values, ts-leaf-data, entry-digests under the strict envelope, a log with its checkpoint "
+                       "and peak receipts, receipts of inclusion and their refusals, the 62 bound, inclusion paths "
+                       "against complete sizes, and receipts at 394.",
+        "generator": "scripts/gen-mmr-profile-01-vectors.py",
+        "conventions": {
+            "hex": "unprefixed lowercase",
+            "leaf": "sha256(0x00 || BE8(mmr_index + 1) || sha256(ts-leaf-data) || entry-digest) (draft -01 section 4.3)",
+            "ts_leaf_data": "0x01 || idtimestamp (8 bytes, big-endian) for every Forestrie leaf (D1)",
+            "entry_digest": "a statement's: sha256(0xd2 0x84 || protected || 0xa0 || payload || signature), each "
+                            "element as submitted, head included (D2); a grant's: its inner hash (D3)",
+            "receipt": "tag 18 [bstr(protected), {396: {-1: [bstr .cbor [index, path, ? ts-leaf-data]]}}, nil, "
+                       "bstr(signature)], protected {1: -7, 4: kid, 395: 3}, signed over the peak as the detached "
+                       "payload (D9, D10)",
+            "es256": "ECDSA P-256 over sha256(Sig_structure), r || s, low s, RFC 6979 so the bytes reproduce",
+            "verdict": "accept, or reject with a stable reason string that each language maps to its own error",
+        },
+        "keys": {"sealer": SEALER.json(), "statement_signer": SIGNER.json(), "grant_owner": OWNER.json(),
+                 "another_service": FOREIGN.json()},
+        "leaf_values": leaf_values(),
+        "ts_leaf_data": ts_leaf_data_rows(),
+        "statements": statements(),
+        "log": {
+            "note": "seven leaves: a grant, then six statements signed by statement_signer; MMR(11), peaks 6, 9 "
+                    "and 10, the last a leaf",
+            "entries": entries,
+            "size": size,
+            "nodes_hex": [x.hex() for x in nodes],
+            "accumulator": {"peak_indices": pk, "peaks_hex": [x.hex() for x in accumulator]},
+        },
+        "checkpoint": {
+            "note": "the receipt of consistency from the empty tree to size 11, carrying the peak receipts at -65931 "
+                    "in accumulator order",
+            "receipt_hex": checkpoint.hex(),
+        },
+        "peak_receipts": peak_receipts,
+        "inclusion_receipts": [{"name": n, "entry": e, "receipt_hex": r, "expect": x, "note": note}
+                               for n, e, r, x, note in inclusion],
+        "inclusion_paths": inclusion_paths,
+        "path_bounds": path_bounds,
+        "transparent_statements": [{"name": n, "kind": k, "transparent_statement_hex": b.hex(), "expect": x, "note": note}
+                                   for n, k, b, x, note in transparent_statements],
+    }
+
+
+def leaf_vectors():
+    """The grant leaf vectors: inputs and inner hash as frozen, each given a node index, its ts-leaf-data
+    and the -01 leaf (D1, D3)."""
+    path = os.path.join(FIXTURES, "leaf_vectors.json")
+    with open(path, encoding="utf-8") as f:
+        rows = json.load(f)
+    out = []
+    for v, i in zip(rows, (0, 7, 4294967295)):
+        inner = hashlib.sha256(cv.inner_preimage(v)).digest()
+        ts = cv.forestrie_ts_leaf_data(cv.pad_left(bytes.fromhex(v["idtimestamp_hex"]), 8))
+        keep = {k: v[k] for k in ("description", "idtimestamp_hex", "log_id_hex", "grant_flags_hex", "max_height",
+                                  "min_growth", "owner_log_id_hex", "grant_data_hex")}
+        out.append(dict(keep, expected_inner_hex=inner.hex(), mmr_index=i, ts_leaf_data_hex=ts.hex(),
+                        expected_leaf_hex=cv.leaf_value(i, ts, inner).hex()))
+    return out
+
+
+FIXTURE_BUILDERS = {
+    "mmr-profile-01.json": fixture,
+    "leaf_vectors.json": leaf_vectors,
+}
+
+
+def main() -> int:
+    check = "--check" in sys.argv[1:]
+    changed = 0
+    for name, build in FIXTURE_BUILDERS.items():
+        text = json.dumps(build(), indent=2, ensure_ascii=False) + "\n"
+        path = os.path.join(FIXTURES, name)
+        old = open(path, encoding="utf-8").read() if os.path.exists(path) else None
+        if old != text:
+            changed += 1
+            if check:
+                print(f"{name}: would change")
+            else:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                print(f"{name}: written")
+    if check:
+        print(f"{'FAIL' if changed else 'OK'}: {changed} fixture(s) differ from what the generator writes")
+        return 1 if changed else 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

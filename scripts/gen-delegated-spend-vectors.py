@@ -273,10 +273,12 @@ def sign_statement(protected: bytes, payload: bytes, key: Key, v_offset: int = 0
 
 def delegation_statement(name, d: Delegation, signer: Key, delegate_log: bytes, depth: int, purpose: dict,
                          idtimestamp: bytes, anchor: bytes = None, note: str = "", tag18: bool = False,
-                         hop_signature: bytes = None):
+                         hop_signature: bytes = None, mmr_index: int = 0):
     """A delegation statement; `anchor` overrides key 2's hash for the malformed audit cases, and
     `tag18` registers it as a tag-18 COSE_Sign1 (a leading 0xd2), which the signature does not cover.
-    `hop_signature` replaces the signature bytes in key 5, which the delegation hash does not cover."""
+    `hop_signature` replaces the signature bytes in key 5, which the delegation hash does not cover.
+    The publication is the -01 leaf at node index `mmr_index` (ADR-0072 D1 to D3): its entry-digest
+    is the data-hash of the statement, so prefix and suffix are cut from the data-hash input."""
     anchor = d.struct_hash if anchor is None else anchor
     hop = dict(d.hop(), signature=d.signature if hop_signature is None else hop_signature)
     payload = {1: 1, 2: cv.DELEGATION_TAG + anchor, 3: CHAIN_ID, 4: MANAGER, 5: cv.hop_array(hop),
@@ -286,15 +288,21 @@ def delegation_statement(name, d: Delegation, signer: Key, delegate_log: bytes, 
     if tag18:
         data = b"\xd2" + data
     off = data.find(cv.DELEGATION_TAG + anchor)
+    hashed = cv.data_hash_input(cv.statement_envelope(data))
+    hashed_off = hashed.find(cv.DELEGATION_TAG + anchor)
+    ts_leaf_data = cv.forestrie_ts_leaf_data(idtimestamp)
+    entry_digest = hashlib.sha256(hashed).digest()
     entry = {
         "name": name, "type": "delegation", "note": note, "signer": signer.label,
         "fields": {"chain_id": CHAIN_ID, "delegation_manager_hex": MANAGER.hex(), "delegation": d.name,
                    "delegate_log_id_hex": delegate_log.hex(), "depth": depth, "purpose": purpose},
         "cose_sign1_hex": data.hex(),
         "publication": {
-            "delegation_hash_hex": anchor.hex(), "prefix_hex": data[:off].hex(), "suffix_hex": data[off + 64:].hex(),
-            "idtimestamp_hex": idtimestamp.hex(),
-            "leaf_hex": hashlib.sha256(idtimestamp + hashlib.sha256(data).digest()).hexdigest(),
+            "delegation_hash_hex": anchor.hex(), "prefix_hex": hashed[:hashed_off].hex(),
+            "suffix_hex": hashed[hashed_off + 64:].hex(),
+            "mmr_index": mmr_index, "idtimestamp_hex": idtimestamp.hex(), "ts_leaf_data_hex": ts_leaf_data.hex(),
+            "entry_digest_hex": entry_digest.hex(),
+            "leaf_hex": cv.leaf_value(mmr_index, ts_leaf_data, entry_digest).hex(),
         },
     }
     return entry, data, off
@@ -360,21 +368,22 @@ def statements_fixture():
         "delegation/D_HA", D_HA, KEYS["human statement key"], L_A, 3,
         {"description": "Agent A pays registration fees and buys research, up to 5 USDC",
          "intent_digest_hex": hashlib.sha256(INTENT_DOCUMENT.encode()).hexdigest()},
-        bytes.fromhex("019a8f6e2c000001"),
+        bytes.fromhex("019a8f6e2c000001"), mmr_index=3,
         note="the root hop, published in the human's authority log L_H by the human's statement key",
     )
     st_ab, ab_bytes, ab_off = delegation_statement(
         "delegation/D_AB", D_AB, KEYS["agent A statement key"], L_B, 2,
         {"description": "Agent B pays the registration fees of log L_B"},
-        bytes.fromhex("019a8f7a11000003"),
+        bytes.fromhex("019a8f7a11000003"), mmr_index=7,
         note="a reusable hop, published in agent A's log L_A by A's statement key, never its spending key",
     )
     st_ab_tagged, ab_tagged_bytes, ab_tagged_off = delegation_statement(
         "delegation/D_AB-tag18", D_AB, KEYS["agent A statement key"], L_B, 2,
         {"description": "Agent B pays the registration fees of log L_B"},
-        bytes.fromhex("019a8f7a11000004"), tag18=True,
-        note="delegation/D_AB registered as a tag-18 COSE_Sign1: the entry commits to the bytes as registered, "
-             "so the publication prefix starts with 0xd2, and the publication is the same hash at one byte more",
+        bytes.fromhex("019a8f7a11000004"), tag18=True, mmr_index=8,
+        note="delegation/D_AB registered as a tag-18 COSE_Sign1: its entry-digest, the data-hash, is "
+             "delegation/D_AB's (ADR-0072 D2), so the publication's prefix and suffix are the same; in the "
+             "registered bytes an auditor finds the publication one byte later",
     )
     a_stmt = KEYS["agent A statement key"]
     _, mismatch, mm_off = delegation_statement(

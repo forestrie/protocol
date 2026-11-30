@@ -387,16 +387,19 @@ those 32 bytes lie in one signed range, even if the 32 bytes of `H` after
 it run on into the unsigned header. Only the signer can have written the
 tag's bytes, so no relayer can frame it by what it adds after them.
 
-The signer, and the bytes the signature covers, are found by a lenient read
-of the four COSE_Sign1 elements as they are, not by the strict decode of §9.
-The read takes the first four items of an outer array of any length, and
-any well-formed item as the unprotected header: neither is signed, and a
-signer or a relayer can choose them (canopy admits both).
-The outer array's head, the byte-string heads and the form of tag 18 are not
-signed, and the signer chooses the encoding of its own protected header, so
-a statement that fails the strict decode still has its signed tags
-attributed: otherwise a signer could make a tag in its own payload
-unattributable by writing a head longer than it needs.
+The auditor is strict. It applies the admission envelope of
+[ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D2, with the reasons
+`envelope_not_shortest_form`, `envelope_malformed` and
+`protected_header_invalid` in
+[leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+§5.5: an outer COSE_Sign1 of exactly four elements with shortest-form heads
+and definite lengths, and a well-formed protected header. A statement that
+envelope refuses was never registered, so it can never be anchored or accepted
+on chain, and it publishes nothing. An auditor does not read it leniently to
+find a tag in it. For a statement that passes the envelope, the signer and the
+bytes the signature covers are the protected header and the payload as found,
+which is why a tag in either is attributed to the signer and a tag in the
+unprotected header is not.
 
 Attribution follows the statement's `alg` (protected key 1) and, for KS256,
 its `kid` (protected key 4, the signer's 20-byte address):
@@ -460,6 +463,13 @@ the bytes of key 5's signature, which the delegation hash does not cover.
 | `flag/tag-in-another-statement-type-v27`, `-v28` | `H(D_AB)`, in the payload of the stranger's statement whose signature ends in `v` 27, and in another ending in 28 | `outside-key-2`, the stranger |
 | `flag/tag-in-contract-signed-statement-attested` | `H(D_AB)`, in a statement whose `kid` is a contract, signed with an owner's key, with an ERC-1271 attestation | `outside-key-2`, the contract |
 | `flag/tag-in-contract-signed-statement-unattested` | the same statement, with no attestation | `outside-key-2`, no signer |
+
+The `-reencoded`, `-tag18-long`, `-indefinite-array` and `-chunked-payload`
+rows are statements the admission envelope refuses (an outer head, a tag 18
+or a payload string not in shortest form). A strict auditor never reaches them
+(§8.2), so a registered log holds none; the rows pin what the pinned
+reference checker answers if one is handed the bytes directly. They are
+vectors of the Vectors PR and are reconciled with this section there.
 
 ### 8.3 The statement vectors
 

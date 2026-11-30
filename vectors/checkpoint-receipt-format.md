@@ -44,10 +44,10 @@ throughout the file; `complete_mmr_indices` gives the mapping once.
 |---|---|---|
 | `consistency_pairs` | 231: every ordered pair of complete sizes (210) plus the 21 pairs from the empty origin | run the size-driven fold on `(tree_size_1, tree_size_2, accumulator_from, paths)`; expect `roots_hex`, `right_peak_count`; `roots + right_peaks` must equal `accumulator_to_hex` and the tree's accumulator for `tree_size_2` |
 | `consistency_negatives` | 8 | the fold, or the check around it, must reject; `expect.class` names the reason (below). `base_mismatch` carries `trusted_tree_size_1`, the verifier's own origin, which the proof's `tree_size_1` does not match |
-| `protected_headers` | 77 | decode the protected-header map bytes under ADR-0072 D6, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented, then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
+| `protected_headers` | 92 | decode the protected-header map bytes under ADR-0072 D6, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, then every label it lists present, then every listed label implemented), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
 | `keys` | 2 | fixed test keys: ES256 private scalar `c1f1…f1`, KS256 private key = Anvil account 0 (`0xf39F…2266`) |
 | `receipts` | 10 | five pairs under both algorithms: rebuild the detached payload from the tree, the `Sig_structure`, the digest; verify `signature_hex` under the key; decode `receipt_cbor_hex` and verify it end to end from the trusted origin `(tree_size_1, accumulator)` |
-| `receipt_negatives` | 5 | must reject: signed size ≠ declared, the signed-size replay (genuine 7→8 receipt with the proof re-declared 7→10; the fold accepts either target, only the signed size distinguishes them), signed size absent, payload hashed instead of raw, ES256 high-s |
+| `receipt_negatives` | 8 | must reject: signed size ≠ declared, the signed-size replay (genuine 7→8 receipt with the proof re-declared 7→10; the fold accepts either target, only the signed size distinguishes them), signed size absent, `vds` 2 over 7→8, `vds` 2 from the empty tree, `vds` absent, payload hashed instead of raw, ES256 high-s |
 | `receipt_chains` | 3 | receipts that relay several sealed steps under one signature (ADR-0066 D2): fold `consistency_proofs_hex` in order from `trusted_tree_size_1`; `expect.result: accept` gives the `tree_size_2` the fold and the signed header must both reach, `reject` gives `expect.reason` (below) |
 
 Reason and class enums are strings so every language can map them to its
@@ -63,15 +63,23 @@ own error type:
   `nesting_too_deep`, `crit_invalid` (`crit` not a non-empty array of
   labels present in the header), `crit_unsupported` (`crit` lists a label
   the verifier does not implement), `vds_unsupported` (`vds` absent or not
-  an integer), `vds_mismatch` (`vds` other than the trusted 3).
+  an integer, or not 3 where the verifier holds no trusted value),
+  `vds_mismatch` (`vds` other than the trusted 3).
 - `receipt_negatives.expect.reason`: `signed_size_mismatch`,
-  `signed_size_missing`, `signature_invalid`, `signature_malleable`.
+  `signed_size_missing`, `vds_mismatch`, `vds_unsupported`,
+  `signature_invalid`, `signature_malleable`.
 - `receipt_chains.expect.reason`: `chain_not_contiguous` (a step's declared
   `tree_size_1` does not equal the previous step's `tree_size_2`, or the
   first step's does not equal `trusted_tree_size_1`), `signed_size_mismatch`
   (the protected header's `tree-size-2` is not the *last* step's; the row
   under this name folds correctly to size 7 but signs the intermediate size
   4).
+
+A row of `receipts` or `receipt_negatives` whose `tree_size_1` is 0
+starts from the empty tree, where the verifier holds no trusted `vds`: the
+header's own must be a supported value (D7). So `reject/vds-2-from-empty`
+gives `vds_unsupported`, where `reject/vds-2`, from size 7 with 3 trusted,
+gives `vds_mismatch`. Every other row assumes the verifier trusts 3.
 
 ## `receipt_chains` fields
 
@@ -119,12 +127,20 @@ They follow ADR-0072 D6, which supersedes the length-first exception of
   Every item below the label is checked: shortest heads, definite lengths,
   bytewise keys, valid UTF-8, shortest floats with NaN only as `f9 7e00`
   (the `reject/nested-*` and `reject/mt7-*` rows).
+- **Label rules bind labels only.** D6.2's int64 bound and its
+  integer-or-text-string type apply to the header's own labels. Below an
+  unread label an integer beyond int64, or a map key of any type, is
+  skipped (`skip/uint-beyond-int64-under-unread-label`,
+  `skip/nested-map-*-key`).
 - **Nesting stops at 16.** The label's value is depth 0. The `depth-16`
   rows put the deepest item at depth 16 and pass; `skip/depth-16-empty-array`
   ends in an empty array at depth 16, which holds nothing deeper. The
   `depth-17` rows fail `nesting_too_deep`.
 - **`crit` and `vds` are read.** `crit/lists-vds` passes; the
-  `reject/crit-*` and `reject/vds-*` rows fail with the reasons above.
+  `reject/crit-*` and `reject/vds-*` rows fail with the reasons above. A
+  value read there is an integer, never a float or a tag equal to one
+  (`reject/vds-half-float-3`, `reject/vds-tagged`,
+  `reject/crit-lists-float-label`).
 
 ## Regenerating
 
@@ -139,5 +155,7 @@ are randomised, so a rerun gives different, equally valid ES256 rows in
 `receipts`, `receipt_negatives` and `receipt_chains`; everything else
 reproduces. Then update `SHA256SUMS` and every vendored copy, as
 [README.md](README.md#vendored-copies) lists.
-`scripts/check-vectors.py` checks the tree against the known answers and
-every `protected_headers` verdict against its own D6 decoder.
+`scripts/check-vectors.py` checks the tree against the known answers,
+every `protected_headers` verdict against its own D6 decoder, and that
+every signed receipt's protected header is accepted, except a
+`receipt_negatives` row whose expected reason is the header's own.

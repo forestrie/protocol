@@ -1997,13 +1997,13 @@ def check_vds(header: dict, trusted) -> None:
         raise Refused("vds_mismatch", f"{vds}, trusted {trusted}")
 
 
-def consistency_header_verdict(data: bytes) -> dict:
-    """What a verifier of receipts of consistency, holding the trusted vds 3, makes of a protected
-    header: decode (D6), vds (D7), crit (D6.4) with labels 1, 395 and -65933 implemented, then read
-    tree-size-2."""
+def consistency_header_verdict(data: bytes, trusted=VDS_MMR_SHA256) -> dict:
+    """What a verifier of receipts of consistency, holding the trusted vds 3 (None when it works from
+    the empty tree and holds none), makes of a protected header: decode (D6), vds (D7), crit (D6.4)
+    with labels 1, 395 and -65933 implemented, then read tree-size-2."""
     try:
         header = d6_protected_header(data)
-        check_vds(header, VDS_MMR_SHA256)
+        check_vds(header, trusted)
         check_crit(header, (LABEL_ALG, LABEL_VDS, LABEL_TREE_SIZE_2))
         if LABEL_TREE_SIZE_2 not in header:
             return {"result": "absent"}
@@ -2352,8 +2352,9 @@ def check_known_answers() -> int:
 
 
 def check_kat39() -> int:
-    """KAT-39 is the working group's tree (its nodes are the known answers' MMR(39)), and every
-    protected-header row carries the verdict D6 and D7 give it."""
+    """KAT-39 is the working group's tree (its nodes are the known answers' MMR(39)), every
+    protected-header row carries the verdict D6 and D7 give it, and every signed receipt's protected
+    header is accepted, except a receipt negative whose expected reason is the header's own."""
     name = "checkpoint-receipt-kat39.json"
     kat, ka, bad = load(name), load("mmr-profile-01-known-answers.json"), 0
     tree = kat["tree"]
@@ -2369,11 +2370,15 @@ def check_kat39() -> int:
         if got != row["expect"]:
             print(f"{name}: protected_headers {row['name']!r}: expect {row['expect']}, D6 and D7 give {got}")
             bad += 1
-    for row in kat["receipts"] + kat["receipt_negatives"] + kat["receipt_chains"]:
-        got = consistency_header_verdict(bytes.fromhex(row["protected_header_hex"]))
-        if got["result"] == "reject":
-            print(f"{name}: {row['name']!r}: its protected header gives {got}")
-            bad += 1
+    for section in ("receipts", "receipt_negatives", "receipt_chains"):
+        for row in kat[section]:
+            # From the empty tree a verifier holds no trusted vds: the header's must be supported (D7).
+            origin = row.get("tree_size_1", row.get("trusted_tree_size_1"))
+            got = consistency_header_verdict(bytes.fromhex(row["protected_header_hex"]),
+                                             None if origin == 0 else VDS_MMR_SHA256)
+            if got["result"] == "reject" and not (section == "receipt_negatives" and got == row["expect"]):
+                print(f"{name}: {section} {row['name']!r}: its protected header gives {got}")
+                bad += 1
     return bad
 
 

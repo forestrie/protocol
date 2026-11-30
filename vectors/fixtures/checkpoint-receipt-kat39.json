@@ -6,11 +6,12 @@
   "hex": "unprefixed lowercase",
   "sizes": "node counts; MMR(size) has size nodes; tree_size_1 = 0 is the empty origin",
   "protected_header": "deterministic CBOR map {1: alg, 395: 3, -65933: tree_size_2}, keys in the bytewise lexicographic order of their encodings (RFC 8949 section 4.2.1)",
-  "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7), then read crit (label 2) with labels 1, 395 and -65933 implemented, then read tree-size-2 (-65933); each reject row has one defect",
+  "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, then every label it lists must be present, then every listed label must be implemented), then read tree-size-2 (-65933); D6.2's label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label, and the int64 rule of D6.2 likewise applies only to those labels, never to an integer below an unread label; each reject row has one defect",
   "detached_payload": "raw concatenation of the accumulator peaks of tree_size_2, descending height, no framing",
   "sig_structure": "['Signature1', bstr(protected), bstr(''), bstr(payload)] as CBOR",
   "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
   "ks256": "ECDSA secp256k1 over keccak256(sig_structure); signature r||s||v, 65 bytes, v in {27, 28}; verifier recovers the address",
+  "trusted_vds": "receipt rows with tree_size_1 > 0 assume the verifier already trusts vds 3 (D7); a receipt with tree_size_1 = 0 has no trusted vds, the header's must be a supported value",
   "receipt": "CBOR tag 18 [bstr(protected), {396: {-2: bstr(consistency_proof)}}, null, bstr(signature)]; the single-proof form the receipts and receipt_negatives rows carry, and the form of every checkpoint sealed before the array form",
   "receipt_chain": "CBOR tag 18 [bstr(protected), {396: {-2: [bstr(consistency_proof), ...]}}, null, bstr(signature)]; the draft's consistency-proofs = [ + consistency-proof ], one proof per sealed step in fold order, carried by the receipt_chains rows. An empty array is not a receipt of consistency and is rejected. A verifier accepts both forms; a producer writes this one",
   "consistency_proof": "bstr(CBOR [tree_size_1, tree_size_2, [[bstr path node]...], [bstr right peak]...])"
@@ -7244,6 +7245,51 @@
    }
   },
   {
+   "name": "skip/mt7-single-100000",
+   "hex": "a4012607fa47c3500019018b033a0001018c08",
+   "note": "{7: 100000.0} as a single, its shortest form: 100000 is beyond a half's largest finite value, 65504",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/mt7-single-65536",
+   "hex": "a4012607fa4780000019018b033a0001018c08",
+   "note": "{7: 65536.0} as a single: its mantissa fits a half, its exponent does not",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/uint-beyond-int64-under-unread-label",
+   "hex": "a40126071b800000000000000019018b033a0001018c08",
+   "note": "{7: 2^63}; D6.3 skips an unread label's value whatever it holds, the int64 rule of D6.2 applies to labels only",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nint-beyond-int64-under-unread-label",
+   "hex": "a40126073bffffffffffffffff19018b033a0001018c08",
+   "note": "{7: -2^64}",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nested-map-key-beyond-int64",
+   "hex": "a4012607a11b80000000000000000019018b033a0001018c08",
+   "note": "{7: {2^63: 0}}; a map key below an unread label is any item",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
    "name": "skip/array-under-unread-label",
    "hex": "a40126078019018b033a0001018c08",
    "note": "{7: []}",
@@ -7283,6 +7329,24 @@
    "name": "skip/nested-containers",
    "hex": "a40126078301a161614101c12019018b033a0001018c08",
    "note": "{7: [1, {\"a\": h'01'}, 1(-1)]}; every item checked, none read",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nested-map-bstr-key",
+   "hex": "a4012607a141010019018b033a0001018c08",
+   "note": "{7: {h'01': 0}}; below an unread label a map key is any item, D6.2's label-type rule does not apply",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nested-map-array-key",
+   "hex": "a4012607a1800019018b033a0001018c08",
+   "note": "{7: {[]: 0}}; an array as a map key below an unread label",
    "expect": {
     "result": "accept",
     "tree_size_2": 8
@@ -7388,8 +7452,17 @@
   },
   {
    "name": "reject/crit-lists-absent-label",
-   "hex": "a4012602810719018b033a0001018c08",
-   "note": "{1: -7, 2: [7], ...} with no label 7: every label crit lists must be present",
+   "hex": "a302810119018b033a0001018c08",
+   "note": "{2: [1], 395: 3, -65933: 8}: crit lists label 1, which is implemented but absent",
+   "expect": {
+    "result": "reject",
+    "reason": "crit_invalid"
+   }
+  },
+  {
+   "name": "reject/crit-lists-float-label",
+   "hex": "a401260281f95e2c19018b033a0001018c08",
+   "note": "{1: -7, 2: [395.0 as a half float], 395: 3, -65933: 8}: a crit label is an integer or a text string",
    "expect": {
     "result": "reject",
     "reason": "crit_invalid"
@@ -7408,6 +7481,24 @@
    "name": "reject/vds-absent",
    "hex": "a201263a0001018c08",
    "note": "{1: -7, -65933: 8}: vds is required",
+   "expect": {
+    "result": "reject",
+    "reason": "vds_unsupported"
+   }
+  },
+  {
+   "name": "reject/vds-half-float-3",
+   "hex": "a3012619018bf942003a0001018c08",
+   "note": "{1: -7, 395: 3.0 as a half float, -65933: 8}: vds is the integer 3, not a float equal to it",
+   "expect": {
+    "result": "reject",
+    "reason": "vds_unsupported"
+   }
+  },
+  {
+   "name": "reject/vds-tagged",
+   "hex": "a3012619018bc1033a0001018c08",
+   "note": "{1: -7, 395: 1(3), -65933: 8}: a tagged 3 is not the integer 3",
    "expect": {
     "result": "reject",
     "reason": "vds_unsupported"
@@ -7477,9 +7568,54 @@
    }
   },
   {
+   "name": "reject/mt7-double-100000",
+   "hex": "a4012607fb40f86a000000000019018b033a0001018c08",
+   "note": "100000.0 as a double; a single holds it",
+   "expect": {
+    "result": "reject",
+    "reason": "shortest_form"
+   }
+  },
+  {
    "name": "reject/mt7-double-nan",
    "hex": "a4012607fb7ff800000000000019018b033a0001018c08",
    "note": "NaN as a double; NaN is allowed only as f9 7e00",
+   "expect": {
+    "result": "reject",
+    "reason": "shortest_form"
+   }
+  },
+  {
+   "name": "reject/mt7-half-nan-payload",
+   "hex": "a4012607f97e0119018b033a0001018c08",
+   "note": "NaN with a payload as a half float; NaN is allowed only as f9 7e00",
+   "expect": {
+    "result": "reject",
+    "reason": "shortest_form"
+   }
+  },
+  {
+   "name": "reject/mt7-half-nan-negative",
+   "hex": "a4012607f9fe0019018b033a0001018c08",
+   "note": "negative NaN as a half float",
+   "expect": {
+    "result": "reject",
+    "reason": "shortest_form"
+   }
+  },
+  {
+   "name": "reject/nested-half-signalling-nan",
+   "hex": "a401260781f97c0119018b033a0001018c08",
+   "note": "{7: [signalling NaN as a half float]}",
+   "expect": {
+    "result": "reject",
+    "reason": "shortest_form"
+   }
+  },
+  {
+   "name": "reject/mt7-single-subnormal-half",
+   "hex": "a4012607fa3380000019018b033a0001018c08",
+   "note": "2^-24 as a single; a half holds it as a subnormal",
    "expect": {
     "result": "reject",
     "reason": "shortest_form"
@@ -7800,8 +7936,8 @@
    "sig_structure_hex": "846a5369676e6174757265314da3012619018b033a0001018c0140582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73",
    "message_digest_hex": "c0223531c62aba878071fdabd7edef39f9f0cf4444a2af6b3be1fe963c9e7ed8",
    "digest_alg": "sha256",
-   "signature_hex": "a0de1df945b6c87b07e7d2e13d501a97da388f8f86a2cfd40fb844317365ea51312474ad08f4fb0881923f7916bc7bba6d5a2838859a76c1b429c5c791076a26",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c01a119018ca12158278400018081582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73f65840a0de1df945b6c87b07e7d2e13d501a97da388f8f86a2cfd40fb844317365ea51312474ad08f4fb0881923f7916bc7bba6d5a2838859a76c1b429c5c791076a26"
+   "signature_hex": "1fe2dbcad274b2f18d69fa4b54121ac2299c2ec67eee3994334744631c3bd4294d8437480e0cade0c4bc428aed05f251f793beebec9922b88fd2393eedd67747",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c01a119018ca12158278400018081582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73f658401fe2dbcad274b2f18d69fa4b54121ac2299c2ec67eee3994334744631c3bd4294d8437480e0cade0c4bc428aed05f251f793beebec9922b88fd2393eedd67747"
   },
   {
    "name": "ks256/0-to-1",
@@ -7831,8 +7967,8 @@
    "sig_structure_hex": "846a5369676e6174757265314da3012619018b033a0001018c08405840f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "message_digest_hex": "75c3252fddd13f83a142d86f89230e35524ce1bc95ed2c43dc3f6ba70259ec8f",
    "digest_alg": "sha256",
-   "signature_hex": "9c3c8f6393fe574dae1f12724d08f8d87a6b72d010c21a3de4be6eee8fa0ecaf230fb46019b4cb61d2e8303a0f82d3d9da11cb475ae2e933a90ef4747579cef9",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f658409c3c8f6393fe574dae1f12724d08f8d87a6b72d010c21a3de4be6eee8fa0ecaf230fb46019b4cb61d2e8303a0f82d3d9da11cb475ae2e933a90ef4747579cef9"
+   "signature_hex": "13b6d45310c264aaae3e12217ba03dec6ab37f9c325e7e76765b084d4deebf3164940913e8a03f427b16883d17f2316c56b4cc078d0cf4dc4b1a638a6ad93a5e",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f6584013b6d45310c264aaae3e12217ba03dec6ab37f9c325e7e76765b084d4deebf3164940913e8a03f427b16883d17f2316c56b4cc078d0cf4dc4b1a638a6ad93a5e"
   },
   {
    "name": "ks256/7-to-8",
@@ -7862,8 +7998,8 @@
    "sig_structure_hex": "846a5369676e6174757265314da3012619018b033a0001018c07405820f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8",
    "message_digest_hex": "7e4cac49a535fffd28a4b3edfe976d2fa370bcaf46b1c67dcc0a95af75c81493",
    "digest_alg": "sha256",
-   "signature_hex": "7430478828daff1aa2d8b1216a6432dc006b04bd7e0696eb72389938e9f18d763b970d5c3755a016a73abdf2808e687b5db9ddb5e77aaee2cf85f9f413b66bfd",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca121586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f658407430478828daff1aa2d8b1216a6432dc006b04bd7e0696eb72389938e9f18d763b970d5c3755a016a73abdf2808e687b5db9ddb5e77aaee2cf85f9f413b66bfd"
+   "signature_hex": "0ad09462029fb8915304752ad704cf9567622103ab3cf3420b75afa5304c208700f4a335c14c6d25894572537de0f1e21f996224b22991e8c4db45079e9158a6",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca121586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f658400ad09462029fb8915304752ad704cf9567622103ab3cf3420b75afa5304c208700f4a335c14c6d25894572537de0f1e21f996224b22991e8c4db45079e9158a6"
   },
   {
    "name": "ks256/4-to-7",
@@ -7893,8 +8029,8 @@
    "sig_structure_hex": "846a5369676e6174757265314da3012619018b033a0001018c0f40582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca",
    "message_digest_hex": "97f67645b637f414f19846997f4cac2dde145a238bb7117e0e16494afcc31634",
    "digest_alg": "sha256",
-   "signature_hex": "9e460e1fc2cfd35ae9d299243c7dfd4198341eb7798fb0ebec3b04e02344c28235c32d5274f3297cd7afc32481c2c8262a8cc041e1b40a2e475a919aea7f7df0",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c0fa119018ca121582884070f81815820ce8e259cdc0f50ece61a8e02bded94c42844e198aa9d282ad0d922d40fd012fa80f658409e460e1fc2cfd35ae9d299243c7dfd4198341eb7798fb0ebec3b04e02344c28235c32d5274f3297cd7afc32481c2c8262a8cc041e1b40a2e475a919aea7f7df0"
+   "signature_hex": "1aec2215021c555066437dc0acef4113d4df4665b382021054249081651f25497887a79f15addff3afd287d2eb617e5749427c6147fe3a0479d5ebc7c3552758",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c0fa119018ca121582884070f81815820ce8e259cdc0f50ece61a8e02bded94c42844e198aa9d282ad0d922d40fd012fa80f658401aec2215021c555066437dc0acef4113d4df4665b382021054249081651f25497887a79f15addff3afd287d2eb617e5749427c6147fe3a0479d5ebc7c3552758"
   },
   {
    "name": "ks256/7-to-15",
@@ -7924,8 +8060,8 @@
    "sig_structure_hex": "846a5369676e6174757265314ea3012619018b033a0001018c18274058606b68871fc6ab8c83439da5def2767b70c42e8f802c862250b31a27c36eec9fc913113375e344c7c7e02fef963a76b0d44ae2eb5be933da5688023ada1a76d51ebe38a95badf471b370da11da0facff7996b8036f816d0ef860b931ce6fef4a8e",
    "message_digest_hex": "56ffbbe5acb02eff9fd34ae091b04b101737ad1f2b8e28eb52c1df5f8856c938",
    "digest_alg": "sha256",
-   "signature_hex": "87ed942ffd0ebfd148b42c554a4455ca0ff9e36e3429f2170297a60f513b8a4546bf4d8f46ede49420124a8f0167486a40db18da27bfcade266459881a509849",
-   "receipt_cbor_hex": "d2844ea3012619018b033a0001018c1827a119018ca1215901a384181a182784815820597971fb2b0d9179f0cb0b20f6ea4edaa6a4e7097484b3543fdfed11bff851bd82582028c44f50be6ec2bae114858de5de1dc8191c97fb4ce74d03bc02d79d4f81d359582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca835820185d7dfc606530f0657cc9aa8aed135596f4a020187054a666f7efaaef82eea258202a0a08df389701aa2315b6ed955f55fd51be14cd4a300940774c9b354a96304e582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca8458208562737524ed6c6e4408588cacc0ad4e5a96dfe7b89575a87a81de0d45b44e615820504c1256aed95ba93ee076a31fec25ab687f47fbf1ccaf9075e53a9c7f0d25c958202a0a08df389701aa2315b6ed955f55fd51be14cd4a300940774c9b354a96304e582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca82582013113375e344c7c7e02fef963a76b0d44ae2eb5be933da5688023ada1a76d51e5820be38a95badf471b370da11da0facff7996b8036f816d0ef860b931ce6fef4a8ef6584087ed942ffd0ebfd148b42c554a4455ca0ff9e36e3429f2170297a60f513b8a4546bf4d8f46ede49420124a8f0167486a40db18da27bfcade266459881a509849"
+   "signature_hex": "b0f5c1f3d0187daff69c3782c10998915378652a36670b99ba0d1584a92d91dd7a339ecbc20c6b80d7235feb70c50710a5c820915649219d5421d5d3fff6d840",
+   "receipt_cbor_hex": "d2844ea3012619018b033a0001018c1827a119018ca1215901a384181a182784815820597971fb2b0d9179f0cb0b20f6ea4edaa6a4e7097484b3543fdfed11bff851bd82582028c44f50be6ec2bae114858de5de1dc8191c97fb4ce74d03bc02d79d4f81d359582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca835820185d7dfc606530f0657cc9aa8aed135596f4a020187054a666f7efaaef82eea258202a0a08df389701aa2315b6ed955f55fd51be14cd4a300940774c9b354a96304e582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca8458208562737524ed6c6e4408588cacc0ad4e5a96dfe7b89575a87a81de0d45b44e615820504c1256aed95ba93ee076a31fec25ab687f47fbf1ccaf9075e53a9c7f0d25c958202a0a08df389701aa2315b6ed955f55fd51be14cd4a300940774c9b354a96304e582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca82582013113375e344c7c7e02fef963a76b0d44ae2eb5be933da5688023ada1a76d51e5820be38a95badf471b370da11da0facff7996b8036f816d0ef860b931ce6fef4a8ef65840b0f5c1f3d0187daff69c3782c10998915378652a36670b99ba0d1584a92d91dd7a339ecbc20c6b80d7235feb70c50710a5c820915649219d5421d5d3fff6d840"
   },
   {
    "name": "ks256/26-to-39",
@@ -7952,8 +8088,8 @@
    "protected_header_hex": "a3012619018b033a0001018c0a",
    "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "dd36ddf0d6fa639033e72dc84728878023a5428f400a839ec2f01748a043b20f3dd0ad4bb55402349a9a6638a99d708a4305ddfb15f80c9a520c59ef11b3a3d1",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c0aa119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840dd36ddf0d6fa639033e72dc84728878023a5428f400a839ec2f01748a043b20f3dd0ad4bb55402349a9a6638a99d708a4305ddfb15f80c9a520c59ef11b3a3d1",
+   "signature_hex": "0216d1135afe17b2f9620b51fcf2fe9b97c1aa31bb1ddae177a6a154cf91ef6d19eb8a52a77ee75ea0d1562d8b8de3bd0a50043d5239dff1344dc2bcb6637864",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c0aa119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f658400216d1135afe17b2f9620b51fcf2fe9b97c1aa31bb1ddae177a6a154cf91ef6d19eb8a52a77ee75ea0d1562d8b8de3bd0a50043d5239dff1344dc2bcb6637864",
    "expect": {
     "result": "reject",
     "reason": "signed_size_mismatch"
@@ -7967,8 +8103,8 @@
    "protected_header_hex": "a3012619018b033a0001018c08",
    "consistency_proof_hex": "582884070a8180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "52e7fb7b471733a1709b47f0faee985cb5b1d2c25632638a8c001c9beb06acd30b7e59136bae3c02c980efb4db6445739550ab2281f27d3ae43c21208c5c6fff",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca121582884070a8180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f6584052e7fb7b471733a1709b47f0faee985cb5b1d2c25632638a8c001c9beb06acd30b7e59136bae3c02c980efb4db6445739550ab2281f27d3ae43c21208c5c6fff",
+   "signature_hex": "9b0c325ccdeefc68760da84f4c97afa9b737b586b038b23c8b574bc1b2eceee04c569e63fa3f7c52d35e202e0c3f25f0d2f749f5d16abc3d52973edf9b7406ca",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca121582884070a8180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f658409b0c325ccdeefc68760da84f4c97afa9b737b586b038b23c8b574bc1b2eceee04c569e63fa3f7c52d35e202e0c3f25f0d2f749f5d16abc3d52973edf9b7406ca",
    "expect": {
     "result": "reject",
     "reason": "signed_size_mismatch"
@@ -7982,13 +8118,58 @@
    "protected_header_hex": "a2012619018b03",
    "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "58e847d2962f5d2421d5e54fdc85a181954fa84375ce9275b786bd1f9d7d9cb94319615e2e892aaade7898acee113ed3d5de395a9b3d866344db01a50a38d399",
-   "receipt_cbor_hex": "d28447a2012619018b03a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f6584058e847d2962f5d2421d5e54fdc85a181954fa84375ce9275b786bd1f9d7d9cb94319615e2e892aaade7898acee113ed3d5de395a9b3d866344db01a50a38d399",
+   "signature_hex": "43e58a324d60ec6b86e8a9a51661664e9c2cc8606799ae85420e6a1cda5bd9d9683cd6e95db6e9afc305200f2446f2c6a0964e2095d41da7bb6cfce1196aef9b",
+   "receipt_cbor_hex": "d28447a2012619018b03a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f6584043e58a324d60ec6b86e8a9a51661664e9c2cc8606799ae85420e6a1cda5bd9d9683cd6e95db6e9afc305200f2446f2c6a0964e2095d41da7bb6cfce1196aef9b",
    "expect": {
     "result": "reject",
     "reason": "signed_size_missing"
    },
    "note": "a valid pre-ADR-0066 receipt: {1: -7, 395: 3} signed over the same payload"
+  },
+  {
+   "name": "reject/vds-2",
+   "alg": -7,
+   "tree_size_1": 7,
+   "protected_header_hex": "a3012619018b023a0001018c08",
+   "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
+   "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
+   "signature_hex": "ded5baf29aa95f5ec733d5c9add2278c009da151406a76b70ae8a482311b40a176681a61fc3aaaae588550737092b1efda499589c5ad5a80152ebee4ff41cb6b",
+   "receipt_cbor_hex": "d2844da3012619018b023a0001018c08a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840ded5baf29aa95f5ec733d5c9add2278c009da151406a76b70ae8a482311b40a176681a61fc3aaaae588550737092b1efda499589c5ad5a80152ebee4ff41cb6b",
+   "expect": {
+    "result": "reject",
+    "reason": "vds_mismatch"
+   },
+   "note": "{1: -7, 395: 2, -65933: 8} signed over the same payload; the trusted vds is 3 (D7)"
+  },
+  {
+   "name": "reject/vds-2-from-empty",
+   "alg": -7,
+   "tree_size_1": 0,
+   "protected_header_hex": "a3012619018b023a0001018c01",
+   "consistency_proof_hex": "58278400018081582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73",
+   "detached_payload_hex": "83b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73",
+   "signature_hex": "f7e0517af27626915b15d26a196e13cefdb269b250a6349ed72c785a04d4e8d75aab0a88db54644023d371c4f618b449fd47a4d57f04f4cd6ccd30799f699711",
+   "receipt_cbor_hex": "d2844da3012619018b023a0001018c01a119018ca12158278400018081582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73f65840f7e0517af27626915b15d26a196e13cefdb269b250a6349ed72c785a04d4e8d75aab0a88db54644023d371c4f618b449fd47a4d57f04f4cd6ccd30799f699711",
+   "expect": {
+    "result": "reject",
+    "reason": "vds_unsupported"
+   },
+   "note": "{1: -7, 395: 2, -65933: 1} validly signed over the size-1 accumulator; a verifier working from the empty tree has no trusted vds and takes the header's, which must be a supported value (D7)"
+  },
+  {
+   "name": "reject/vds-absent",
+   "alg": -7,
+   "tree_size_1": 7,
+   "protected_header_hex": "a201263a0001018c08",
+   "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
+   "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
+   "signature_hex": "3979b255afd52ac4723a71759518a90fdbe0a7eebc44a9bfa81060d7b70384470a50a3614db2cb186a354023e2f0122d97221d73e1307f2528b83ddadb7aea8f",
+   "receipt_cbor_hex": "d28449a201263a0001018c08a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f658403979b255afd52ac4723a71759518a90fdbe0a7eebc44a9bfa81060d7b70384470a50a3614db2cb186a354023e2f0122d97221d73e1307f2528b83ddadb7aea8f",
+   "expect": {
+    "result": "reject",
+    "reason": "vds_unsupported"
+   },
+   "note": "{1: -7, -65933: 8} signed over the same payload; vds is required (D7)"
   },
   {
    "name": "reject/payload-is-hashed-accumulator",
@@ -7997,8 +8178,8 @@
    "protected_header_hex": "a3012619018b033a0001018c08",
    "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "988c3566279acf7dc20f1df8791a53ef0e4db49b1b0881166d1d30dd93bbcf3d682877e5260c4635fc034ec36a96619321320594a3691e25fdf9356a9bb7539f",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840988c3566279acf7dc20f1df8791a53ef0e4db49b1b0881166d1d30dd93bbcf3d682877e5260c4635fc034ec36a96619321320594a3691e25fdf9356a9bb7539f",
+   "signature_hex": "8209bcd5161c0df488d303a64fec2cc7684fbe1808d23a1d71fb9a44319125004c5bea32fc5c08c035c984639c5a04b3063f62e1fc13e090198b72d0e9da1d38",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f658408209bcd5161c0df488d303a64fec2cc7684fbe1808d23a1d71fb9a44319125004c5bea32fc5c08c035c984639c5a04b3063f62e1fc13e090198b72d0e9da1d38",
    "expect": {
     "result": "reject",
     "reason": "signature_invalid"
@@ -8012,8 +8193,8 @@
    "protected_header_hex": "a3012619018b033a0001018c08",
    "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "3401884bd1d74866d5ba0f7348507ba003e3b5baed03eba16f3b2b51b9eda5958e48bbaf8a777f42804ba4b8daec521916dd8df0e20e387d239949ea22cd35b3",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f658403401884bd1d74866d5ba0f7348507ba003e3b5baed03eba16f3b2b51b9eda5958e48bbaf8a777f42804ba4b8daec521916dd8df0e20e387d239949ea22cd35b3",
+   "signature_hex": "f9f2f066a2b66b2377da36da45bdcada1186a4963205a73a5f5a6f00422a770ef01d2fe7e2182ac5a90fed4387087adf0ef8b97db7e9d71df708a2197be3ba47",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840f9f2f066a2b66b2377da36da45bdcada1186a4963205a73a5f5a6f00422a770ef01d2fe7e2182ac5a90fed4387087adf0ef8b97db7e9d71df708a2197be3ba47",
    "expect": {
     "result": "reject",
     "reason": "signature_malleable"
@@ -8034,8 +8215,8 @@
     "586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180"
    ],
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8",
-   "signature_hex": "c97297f4aea588b5f78bce32712d535a026e3b9b97caccd188cccca6132918604b5cb84a1123e60120264eaf4de9a3ec98de15b46981a2baee4747e77fb6e9ab",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288403048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f65840c97297f4aea588b5f78bce32712d535a026e3b9b97caccd188cccca6132918604b5cb84a1123e60120264eaf4de9a3ec98de15b46981a2baee4747e77fb6e9ab",
+   "signature_hex": "c5ca462d5a90ae0ae6608a0d69f76f6a929bb43cda8fea29cf9de150dd4066843ac856254bf1ea712ee942f8eb053f04a21ada704df7a0f22509e8e72c26ead0",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288403048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f65840c5ca462d5a90ae0ae6608a0d69f76f6a929bb43cda8fea29cf9de150dd4066843ac856254bf1ea712ee942f8eb053f04a21ada704df7a0f22509e8e72c26ead0",
    "expect": {
     "result": "accept",
     "tree_size_2": 7
@@ -8071,8 +8252,8 @@
     "586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180"
    ],
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8",
-   "signature_hex": "c97297f4aea588b5f78bce32712d535a026e3b9b97caccd188cccca6132918604b5cb84a1123e60120264eaf4de9a3ec98de15b46981a2baee4747e77fb6e9ab",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288402048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f65840c97297f4aea588b5f78bce32712d535a026e3b9b97caccd188cccca6132918604b5cb84a1123e60120264eaf4de9a3ec98de15b46981a2baee4747e77fb6e9ab",
+   "signature_hex": "c5ca462d5a90ae0ae6608a0d69f76f6a929bb43cda8fea29cf9de150dd4066843ac856254bf1ea712ee942f8eb053f04a21ada704df7a0f22509e8e72c26ead0",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288402048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f65840c5ca462d5a90ae0ae6608a0d69f76f6a929bb43cda8fea29cf9de150dd4066843ac856254bf1ea712ee942f8eb053f04a21ada704df7a0f22509e8e72c26ead0",
    "expect": {
     "result": "reject",
     "reason": "chain_not_contiguous"
@@ -8105,8 +8286,8 @@
     "586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180"
    ],
    "detached_payload_hex": "adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab125481841869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6",
-   "signature_hex": "930bbc5e62fa9e826a52dd8e07d360b0666790236a551c8b1c32c190ca43d5d54bad263c8e2aa6a0af0a0fe7dd9dba2106d9b9a0751eabb3fbf91408115d3d51",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c04a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288403048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f65840930bbc5e62fa9e826a52dd8e07d360b0666790236a551c8b1c32c190ca43d5d54bad263c8e2aa6a0af0a0fe7dd9dba2106d9b9a0751eabb3fbf91408115d3d51",
+   "signature_hex": "a602e66c6c69cdd5cf974a42312ba47df559cd79d3baa0ef4aabb526d295ccbd0f1fe0c146f49863ce7606a4718c4cc4734ceedf1d4474c506145e31ec7843a2",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c04a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288403048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f65840a602e66c6c69cdd5cf974a42312ba47df559cd79d3baa0ef4aabb526d295ccbd0f1fe0c146f49863ce7606a4718c4cc4734ceedf1d4474c506145e31ec7843a2",
    "expect": {
     "result": "reject",
     "reason": "signed_size_mismatch"

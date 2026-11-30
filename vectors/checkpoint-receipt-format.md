@@ -4,12 +4,15 @@
 pinned in [`SHA256SUMS`](./SHA256SUMS).
 **Generator:** `scripts/gen_checkpoint_receipt_kat39.py` in the Python
 reference, [robinbryce/merkle-mountain-range-proofs](https://github.com/robinbryce/merkle-mountain-range-proofs)
-(the reference is the arbiter; the generator asserts its tree equals
-go-merklelog's literal KAT tables before emitting).
-**Decision:** [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md)
-(signed `tree-size-2`, verification MUSTs D5, receipt encoding conformance
-D9); [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md)
-§1.3.
+(the reference is the arbiter; the generator asserts its tree equals the
+working group's known answers,
+[`mmr-profile-01-known-answers.json`](./fixtures/mmr-profile-01-known-answers.json),
+before emitting).
+**Decision:** [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md)
+(draft -01 leaves, D6 core deterministic headers, D7 `vds`);
+[ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md) (signed
+`tree-size-2`, verification MUSTs D5, D9 as ADR-0072 D6 amends it);
+[checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md) §1.3.
 
 Every implementation of checkpoint verification (Go, Solidity, TypeScript)
 consumes this file unchanged and must agree with every row. A row an
@@ -18,14 +21,22 @@ the rule, never a reason to edit the row locally.
 
 ## The tree
 
-The canonical 39-node MMR: 21 leaves at MMR indices
-`0,1,3,4,7,8,10,11,15,16,18,19,22,23,25,26,31,32,34,35,38`, leaf value
-`sha256(BE8(mmr_index))`, interior value `sha256(BE8(pos) || left || right)`
-with `pos = mmr_index + 1`. `tree.nodes_hex` lists all 39 nodes in index
-order; `tree.accumulators` gives the peak indices and values of each of the
-21 complete sizes, keyed by **size** (node count). Sizes, not last indices,
-are the primary key throughout the file; `complete_mmr_indices` gives the
-mapping once.
+The canonical 39-node MMR of
+[draft-ietf-scitt-receipts-mmr-profile-01](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01),
+the tree of the working group's known answers: 21 leaves at MMR indices
+`0,1,3,4,7,8,10,11,15,16,18,19,22,23,25,26,31,32,34,35,38`. Leaf *n* is the
+draft's `leaf_value` at its index *i*,
+`sha256(0x00 || BE8(i + 1) || sha256(ts-leaf-data) || entry-digest)`, with
+empty ts-leaf-data and `sha256(BE8(n))` as its entry-digest. An interior
+value is `sha256(BE8(pos) || left || right)` with `pos = mmr_index + 1`.
+Consistency does not read ts-leaf-data, so the generic tree serves every
+verifier; Forestrie leaves, with ts-leaf-data `0x01 || idtimestamp`, are in
+[`mmr-profile-01.json`](./fixtures/mmr-profile-01.json).
+
+`tree.nodes_hex` lists all 39 nodes in index order; `tree.accumulators`
+gives the peak indices and values of each of the 21 complete sizes, keyed
+by **size** (node count). Sizes, not last indices, are the primary key
+throughout the file; `complete_mmr_indices` gives the mapping once.
 
 ## Sections
 
@@ -33,7 +44,7 @@ mapping once.
 |---|---|---|
 | `consistency_pairs` | 231: every ordered pair of complete sizes (210) plus the 21 pairs from the empty origin | run the size-driven fold on `(tree_size_1, tree_size_2, accumulator_from, paths)`; expect `roots_hex`, `right_peak_count`; `roots + right_peaks` must equal `accumulator_to_hex` and the tree's accumulator for `tree_size_2` |
 | `consistency_negatives` | 8 | the fold, or the check around it, must reject; `expect.class` names the reason (below). `base_mismatch` carries `trusted_tree_size_1`, the verifier's own origin, which the proof's `tree_size_1` does not match |
-| `protected_headers` | 52 | decode the protected-header map bytes with a D9-conformant decoder and read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below) |
+| `protected_headers` | 77 | decode the protected-header map bytes under ADR-0072 D6, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented, then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
 | `keys` | 2 | fixed test keys: ES256 private scalar `c1f1…f1`, KS256 private key = Anvil account 0 (`0xf39F…2266`) |
 | `receipts` | 10 | five pairs under both algorithms: rebuild the detached payload from the tree, the `Sig_structure`, the digest; verify `signature_hex` under the key; decode `receipt_cbor_hex` and verify it end to end from the trusted origin `(tree_size_1, accumulator)` |
 | `receipt_negatives` | 5 | must reject: signed size ≠ declared, the signed-size replay (genuine 7→8 receipt with the proof re-declared 7→10; the fold accepts either target, only the signed size distinguishes them), signed size absent, payload hashed instead of raw, ES256 high-s |
@@ -47,8 +58,12 @@ own error type:
   `root_mismatch`, `right_peak_count_mismatch`, `base_mismatch`.
 - `protected_headers.expect.reason`: `shortest_form`, `key_order`,
   `duplicate_key`, `trailing_bytes`, `truncated`, `key_beyond_int64`,
-  `non_integer_key`, `excluded_value_type`, `tag`, `invalid_utf8`,
-  `size_not_uint`, `indefinite_length`, `malformed`.
+  `label_type` (a label neither an integer nor a text string),
+  `invalid_utf8`, `size_not_uint`, `indefinite_length`, `malformed`,
+  `nesting_too_deep`, `crit_invalid` (`crit` not a non-empty array of
+  labels present in the header), `crit_unsupported` (`crit` lists a label
+  the verifier does not implement), `vds_unsupported` (`vds` absent or not
+  an integer), `vds_mismatch` (`vds` other than the trusted 3).
 - `receipt_negatives.expect.reason`: `signed_size_mismatch`,
   `signed_size_missing`, `signature_invalid`, `signature_malleable`.
 - `receipt_chains.expect.reason`: `chain_not_contiguous` (a step's declared
@@ -77,7 +92,7 @@ protected header signs.
 
 | Item | Bytes |
 |---|---|
-| Protected header | deterministic CBOR map `{1: alg, 395: 3, -65933: tree_size_2}`; keys ordered shorter encoding first, then bytewise: `01`, `19 018b`, `3a 0001018c`. ES256 at size 8: `a3012619018b033a0001018c08`; KS256: `a3013a0001010619018b033a0001018c08` |
+| Protected header | deterministic CBOR map `{1: alg, 395: 3, -65933: tree_size_2}`; keys in the bytewise order of their encodings (RFC 8949 §4.2.1): `01`, `19 018b`, `3a 0001018c`. ES256 at size 8: `a3012619018b033a0001018c08`; KS256: `a3013a0001010619018b033a0001018c08`, the same bytes as before ADR-0072 |
 | Detached payload | the accumulator peaks of `tree_size_2`, descending height, concatenated raw; no CBOR, no length prefixes, not hashed |
 | `Sig_structure` | CBOR `["Signature1", bstr(protected), bstr(h''), bstr(payload)]` = `84 6a "Signature1" 58xx… 40 58xx…` |
 | ES256 | P-256 ECDSA over `sha256(Sig_structure)`; signature `r ‖ s`, 64 bytes, `s ≤ n/2` (high-s rejected) |
@@ -89,28 +104,40 @@ protected header signs.
 ## Header-class notes
 
 Rows are named `class/detail` and the names are stable across languages.
-The two `two-unread-labels-*` rows pin the key-order rule that every
-verifier already shares: shorter encoding first, then bytewise. Keys `-1`
-(`20`, one byte) and `24` (`18 18`, two bytes) sort `-1` first under that
-rule and `24` first under plain bytewise comparison; the length-first row is
-accepted, the bytewise row rejected.
+They follow ADR-0072 D6, which supersedes the length-first exception of
+[ADR-0068](../adr/retired/adr-0068-checkpoint-envelope-canonicalisation-exception.md):
 
-The `skip/*` rows are the value types an unread label may carry under D9
-(integer, byte string, valid UTF-8 text, `false`, `true`, `null`,
-shortest-form float). `reject/mt7-simple-40`, `reject/mt7-undefined`, the
-wider-than-needed floats, containers, tags, invalid UTF-8 and text-string
-keys are the types D9 excludes so that the three verifiers agree.
+- **Order is bytewise.** `skip/two-unread-labels-bytewise-order` sorts
+  `1, 24, 395, -1, -65933` (`01`, `1818`, `19018b`, `20`, `3a…`): `-1`
+  follows `395` although its encoding is shorter. The two
+  `reject/two-unread-labels-*` rows, one of them the length-first order,
+  fail `key_order`. `skip/text-string-label` places `"a"` (`6161`) after
+  every integer label; the same label in its length-first place fails.
+- **An unread label carries any type.** The `skip/*` rows hold integers,
+  strings, every simple value, shortest floats, arrays, maps and tags,
+  including a bignum whose content is checked as a byte string only.
+  Every item below the label is checked: shortest heads, definite lengths,
+  bytewise keys, valid UTF-8, shortest floats with NaN only as `f9 7e00`
+  (the `reject/nested-*` and `reject/mt7-*` rows).
+- **Nesting stops at 16.** The label's value is depth 0. The `depth-16`
+  rows put the deepest item at depth 16 and pass; `skip/depth-16-empty-array`
+  ends in an empty array at depth 16, which holds nothing deeper. The
+  `depth-17` rows fail `nesting_too_deep`.
+- **`crit` and `vds` are read.** `crit/lists-vds` passes; the
+  `reject/crit-*` and `reject/vds-*` rows fail with the reasons above.
 
 ## Regenerating
 
 ```
 python3 scripts/gen_checkpoint_receipt_kat39.py \
-  --go-kat ../go-merklelog/mmr/draft_kat39_test.go \
-  > vectors/fixtures/checkpoint-receipt-kat39.json
-sha256sum vectors/fixtures/checkpoint-receipt-kat39.json vectors/checkpoint-receipt-format.md
+  --known-answers ../protocol/vectors/fixtures/mmr-profile-01-known-answers.json \
+  > ../protocol/vectors/fixtures/checkpoint-receipt-kat39.json
 ```
 
-Then update `SHA256SUMS` and every vendored copy (go-merklelog
-`massifs/testdata/`, canopy `packages/shared/encoding/src/testdata/`,
-univocity `test/fixtures/`, forestrie-cli `test/fixtures/golden/`), each of
-which checks its copy's sum against this file's entry.
+Run it from the merkle-mountain-range-proofs checkout. ES256 signatures
+are randomised, so a rerun gives different, equally valid ES256 rows in
+`receipts`, `receipt_negatives` and `receipt_chains`; everything else
+reproduces. Then update `SHA256SUMS` and every vendored copy, as
+[README.md](README.md#vendored-copies) lists.
+`scripts/check-vectors.py` checks the tree against the known answers and
+every `protected_headers` verdict against its own D6 decoder.

@@ -11,4 +11,5 @@
 | [adr-0070-sec-log-authority-anchored-before-use](adr-0070-sec-log-authority-anchored-before-use.md) | A log's authority is used only once it is anchored on chain | accepted |
 | [adr-0071-session-key-endorsement-in-kcwt](adr-0071-session-key-endorsement-in-kcwt.md) | The session-key endorsement rides in the protected header, as a kcwt CWT | ready |
 | [adr-0072-mmr-profile-01-adoption](adr-0072-mmr-profile-01-adoption.md) | Forestrie adopts COSE Receipts for MMRs, draft -01 | accepted |
+| [adr-0073-receipts-at-394-count-and-selection](adr-0073-receipts-at-394-count-and-selection.md) | Receipts at 394 count and selection | accepted |
 <!-- dox:index:end -->

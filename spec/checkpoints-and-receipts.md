@@ -110,8 +110,13 @@ the base. Every verifier of a consistency proof, on-chain or off, MUST:
    verifier that starts from the empty tree takes the value from the header,
    and that value is thereafter part of its trusted state, so a receipt of
    consistency from the empty tree must carry a supported `vds`, else
-   `vds_unsupported`. A missing or unsupported value fails with
-   `vds_unsupported`, a mismatch with `vds_mismatch`. The contract compares with a compiled constant.
+   `vds_unsupported`. With a trusted value (consistency from a non-empty
+   base, or inclusion against a trusted accumulator), a `vds` that is
+   absent or not an unsigned integer fails with `vds_unsupported`, and any
+   other value not equal to the trusted one fails with `vds_mismatch`, even
+   when that value is also unsupported. With no trusted value, anything
+   other than a supported value fails with `vds_unsupported`. The contract
+   compares with a compiled constant.
 
 The reference fold is univocity's `consistentRootsForSizes`; the Go and
 TypeScript verifiers port it line for line against one set of vectors.

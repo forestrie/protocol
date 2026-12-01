@@ -44,9 +44,9 @@ throughout the file; `complete_mmr_indices` gives the mapping once.
 |---|---|---|
 | `consistency_pairs` | 231: every ordered pair of complete sizes (210) plus the 21 pairs from the empty origin | run the size-driven fold on `(tree_size_1, tree_size_2, accumulator_from, paths)`; expect `roots_hex`, `right_peak_count`; `roots + right_peaks` must equal `accumulator_to_hex` and the tree's accumulator for `tree_size_2` |
 | `consistency_negatives` | 8 | the fold, or the check around it, must reject; `expect.class` names the reason (below). `base_mismatch` carries `trusted_tree_size_1`, the verifier's own origin, which the proof's `tree_size_1` does not match |
-| `protected_headers` | 92 | decode the protected-header map bytes under ADR-0072 D6, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, then every label it lists present, then every listed label implemented), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
+| `protected_headers` | 110 | decode the protected-header map bytes under ADR-0072 D6, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, then every label it lists present, then every listed label implemented), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
 | `keys` | 2 | fixed test keys: ES256 private scalar `c1f1…f1`, KS256 private key = Anvil account 0 (`0xf39F…2266`) |
-| `receipts` | 10 | five pairs under both algorithms: rebuild the detached payload from the tree, the `Sig_structure`, the digest; verify `signature_hex` under the key; decode `receipt_cbor_hex` and verify it end to end from the trusted origin `(tree_size_1, accumulator)` |
+| `receipts` | 11 | five pairs under both algorithms, and `es256/7-to-8-bare-proof`, the 7→8 ES256 receipt with the bare proof form: rebuild the detached payload from the tree, the `Sig_structure`, the digest; verify `signature_hex` under the key; decode `receipt_cbor_hex` and verify it end to end from the trusted origin `(tree_size_1, accumulator)` |
 | `receipt_negatives` | 8 | must reject: signed size ≠ declared, the signed-size replay (genuine 7→8 receipt with the proof re-declared 7→10; the fold accepts either target, only the signed size distinguishes them), signed size absent, `vds` 2 over 7→8, `vds` 2 from the empty tree, `vds` absent, payload hashed instead of raw, ES256 high-s |
 | `receipt_chains` | 3 | receipts that relay several sealed steps under one signature (ADR-0066 D2): fold `consistency_proofs_hex` in order from `trusted_tree_size_1`; `expect.result: accept` gives the `tree_size_2` the fold and the signed header must both reach, `reject` gives `expect.reason` (below) |
 
@@ -106,7 +106,7 @@ protected header signs.
 | ES256 | P-256 ECDSA over `sha256(Sig_structure)`; signature `r ‖ s`, 64 bytes, `s ≤ n/2` (high-s rejected) |
 | KS256 | secp256k1 ECDSA over `keccak256(Sig_structure)`; signature `r ‖ s ‖ v`, 65 bytes, `v ∈ {27, 28}`; the verifier recovers the address and compares (`signer_kind: eoa`; a contract signer goes through ERC-1271 instead) |
 | Consistency proof | `bstr(CBOR [tree_size_1, tree_size_2, [[bstr node…]…], [bstr right peak…]])`; an origin peak's empty path is the empty array `80`, never CBOR `null` (`f6`) — ADR-0066 D9 |
-| `vdp` (396) value under key `-2` | `consistency-proofs = [ + consistency-proof ]`: an array of one or more proof bstrs, one per relayed step, in fold order, the signed `tree-size-2` (label `-65933`) being the last proof's. A producer now always writes this array, even for a single step; the `receipts` and `receipt_negatives` rows still pin the bare `bstr(consistency_proof)` form (no array wrapper) that every checkpoint sealed before the array form carries, and every verifier still decodes it, as the one-step case |
+| `vdp` (396) value under key `-2` | `consistency-proofs = [ + consistency-proof ]`: an array of one or more proof bstrs, one per relayed step, in fold order, the signed `tree-size-2` (label `-65933`) being the last proof's. A producer always writes this array, even for a single step, and every `receipts` and `receipt_negatives` row carries the array of one, except `es256/7-to-8-bare-proof`. That row pins the bare `bstr(consistency_proof)` form (no array wrapper), which ADR-0066 D9 allows and ADR-0072 D6.5 keeps: every verifier accepts it as the one-step case |
 | Receipt | CBOR tag 18 `[bstr(protected), {396: {-2: consistency_proofs}}, null, bstr(signature)]`, where `consistency_proofs` is either wire form above |
 
 ## Header-class notes
@@ -121,17 +121,25 @@ They follow ADR-0072 D6, which supersedes the length-first exception of
   `reject/two-unread-labels-*` rows, one of them the length-first order,
   fail `key_order`. `skip/text-string-label` places `"a"` (`6161`) after
   every integer label; the same label in its length-first place fails.
+  Text labels sort bytewise among themselves too
+  (`skip/two-text-labels-in-order`), and fail out of order, twice or as
+  invalid UTF-8 (`reject/text-labels-out-of-order`,
+  `reject/duplicate-text-label`, `reject/text-label-invalid-utf8`).
 - **An unread label carries any type.** The `skip/*` rows hold integers,
   strings, every simple value, shortest floats, arrays, maps and tags,
   including a bignum whose content is checked as a byte string only.
   Every item below the label is checked: shortest heads, definite lengths,
   bytewise keys, valid UTF-8, shortest floats with NaN only as `f9 7e00`
-  (the `reject/nested-*` and `reject/mt7-*` rows).
+  (the `reject/nested-*` and `reject/mt7-*` rows). Every head is shortest,
+  the header's own map count included, and no string is indefinite
+  (`reject/*-not-shortest`, `reject/indefinite-bstr`,
+  `reject/indefinite-tstr`).
 - **Label rules bind labels only.** D6.2's int64 bound and its
   integer-or-text-string type apply to the header's own labels. Below an
   unread label an integer beyond int64, or a map key of any type, is
   skipped (`skip/uint-beyond-int64-under-unread-label`,
-  `skip/nested-map-*-key`).
+  `skip/nested-map-*-key`). A label at either int64 bound is accepted
+  (`skip/uint-label-int64-max`, `skip/negative-label-int64-min`).
 - **Nesting stops at 16.** The label's value is depth 0. The `depth-16`
   rows put the deepest item at depth 16 and pass; `skip/depth-16-empty-array`
   ends in an empty array at depth 16, which holds nothing deeper. The

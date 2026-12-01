@@ -17,7 +17,7 @@ receipts go on verifying ([Golden grant receipt](#golden-grant-receipt)).
 | Cross-language fixtures | `fixtures/leaf_vectors.json`, `fixtures/grant_vectors.json`, `fixtures/grant_vectors_negative.json` | the -01 grant leaf and the grant wire format |
 | Draft -01 known answers | `fixtures/mmr-profile-01-known-answers.json` | the working group's MMR(39), inclusion and consistency proofs, and the sizes the fold cannot tell apart, computed with -01 leaves |
 | MMR profile -01 | `fixtures/mmr-profile-01.json` | leaf values, ts-leaf-data, entry-digests and the strict statement envelope, peak receipts, receipts of inclusion and their refusals, the 62 bound, and receipts at 394 |
-| Checkpoint receipt KAT-39 | `fixtures/checkpoint-receipt-kat39.json`, described in [checkpoint-receipt-format.md](checkpoint-receipt-format.md) | the working group's tree, the consistency fold, the rejected proof shapes, the protected-header classes of ADR-0072 D6 and D7 (92 rows), and signed receipts of consistency under both algorithms (10 receipts, 8 refused receipts, 3 chains) |
+| Checkpoint receipt KAT-39 | `fixtures/checkpoint-receipt-kat39.json`, described in [checkpoint-receipt-format.md](checkpoint-receipt-format.md) | the working group's tree, the consistency fold, the rejected proof shapes, the protected-header classes of ADR-0072 D6 and D7 (110 rows), and signed receipts of consistency under both algorithms (11 receipts, 8 refused receipts, 3 chains) |
 | Golden grant receipt | `golden/grant-genesis.cbor`, `golden/grant-receipt.cbor`, `golden/manifest.json` | a complete offline verification from a forest genesis document to a sealed grant |
 | Burial bundle | `golden/burial/sth-000{0,1,2,3}.cbor`, `golden/burial/burial-receipt.cbor`, `golden/burial/manifest.json` | a retained checkpoint chain and a receipt whose peak the log has since buried |
 | Delegate-key voucher | `fixtures/delegate-key-voucher.json` | the registrar voucher's claims map, including claim 4 (`notAfter`), and its expiry rule |
@@ -494,7 +494,7 @@ KAT-39 copies, at each repository's `main`:
 | forestrie-cli | none | – | – |
 
 Each library moves its copy to the -01 file, whose SHA-256 is
-`fb6a0486b68242efe3497d7a0c5a10131bc503469d48f20384f5c4fe99cfae19` (its
+`15349461481d2318e8a8c2f8200cdeca99a0fcac14da3a66af9a36b636bda31e` (its
 `SHA256SUMS` entry), together with the -01 sets it adopts.
 
 ## Running the checks

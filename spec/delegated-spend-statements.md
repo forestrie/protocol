@@ -364,31 +364,41 @@ Nothing stops someone with a grant to a log, or its checkpoint authority,
 from putting the tag in some other statement. The auditor judges an anchored
 **entry**, exactly as the on-chain check (`PublishedEnforcer`) does:
 
-1. **Locate the four elements and rebuild the data-hash form** (§8) from the
-   entry's four COSE_Sign1 elements. The auditor refuses only bytes in which
-   those four elements cannot be located (`elements_not_located`), and bytes
-   that reproduce no anchored leaf (`not_anchored`, step 2). Faults the data-hash form
-   normalises do not stop it either: the outer array's head, the tag-18 form,
-   an indefinite outer array, an unprotected header that is not a map, and
-   elements beyond the fourth. A fault that survives into the form does not
-   stop it: a chunked or non-shortest element head, a protected header that is
-   not a map or has duplicate labels, an element of the wrong type. Such an
-   entry is *malformed*, and step 3 still reports it. A checkpoint authority
-   can append a leaf that canopy's strict admission
-   ([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
-   §5.5) would refuse, and `PublishedEnforcer` proves presence, not form, so
-   the chain honours the tag in it. The auditor exists to report what the chain
-   honours.
+1. **Find the committed preimage.** Given the statement's bytes and the
+   anchored entry (its node index, idtimestamp and leaf), the auditor tries
+   two preimages:
+   1. the bytes as given: their SHA-256, as the entry-digest, reproduces the
+      anchored leaf;
+   2. the data-hash form (§8) rebuilt from the bytes' four COSE_Sign1
+      elements reproduces it, tried only where the elements can be located.
 2. **Check the leaf.** Build the leaf from the entry's node index, its
-   idtimestamp (the ts-leaf-data) and the entry-digest of that data-hash form,
-   and check it is the leaf at that position. The node index names the only
-   place in the log the entry can sit, and the log's leaves are public, so the
+   idtimestamp (the ts-leaf-data) and the entry-digest of the preimage, and
+   check it is the leaf at that position. The node index names the only place
+   in the log the entry can sit, and the log's leaves are public, so the
    auditor compares against the published leaf there, or verifies the
    inclusion path against the anchored state. Bytes that reproduce no anchored
-   leaf publish nothing, and the auditor records `not_anchored`.
-3. **Only then search** that entry's data-hash bytes for
-   `DELEGATION_TAG ‖ H`. In a malformed entry every such tag is a
-   publication too, flagged `malformed-entry` (below).
+   leaf publish nothing, and the auditor records `not_anchored`: its only
+   refusal.
+3. **Search** whichever preimage matched for every `DELEGATION_TAG ‖ H`,
+   just as `PublishedEnforcer` accepts any `prefix ‖ DELEGATION_TAG ‖ H ‖
+   suffix` it is given.
+
+A preimage that is a strict data-hash form is classified below. Any other
+preimage is *malformed*: trailing bytes, a fifth element, elements that cannot
+be located, non-COSE bytes, or a form fault (a chunked or non-shortest element
+head, a protected header that is not a map or has duplicate labels, an element
+of the wrong type). Every tag in it is still a publication, flagged
+`malformed-entry`. A checkpoint authority can append a leaf that canopy's
+strict admission
+([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+§5.5) would refuse, and `PublishedEnforcer` proves presence, not form, so the
+chain honours the tag in it, and the auditor exists to report what the chain
+honours.
+
+There is no false positive: the bytes must be a SHA-256 preimage of the leaf
+anchored at that index, so nobody can have the auditor report a publication
+the log does not hold. This closes the gap: every publication the chain honours
+is one the auditor reports when given the redeemer's bytes.
 
 The search is a byte search within one statement, never a walk of the log. One
 leaf always gets one verdict, the one the chain gives. Then:
@@ -404,7 +414,7 @@ leaf always gets one verdict, the one the chain gives. Then:
   the tag outside key 2 of a delegation statement (`outside-key-2`), or a key 2
   hash that is not the hash of the hop at key 5 (`hash-mismatch`), which would
   let a log owner publish one hash while showing different terms.
-- in a malformed entry (step 1) it reports every `DELEGATION_TAG ‖ H` in the
+- in a malformed preimage it reports every `DELEGATION_TAG ‖ H` in the
   entry's bytes, each flagged `malformed-entry`, attributed to the signer where
   a lenient read of the elements locates the whole tag inside a signed range
   (the protected header or the payload), otherwise to nobody.

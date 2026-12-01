@@ -1860,6 +1860,11 @@ class Tagged(tuple):
     """A decoded tag: (number, content)."""
 
 
+class D6Map(tuple):
+    """A decoded map: its (key, value) pairs in order, since a key may be any item. A type of its own,
+    neither a list nor a tagged item, so an empty map never reads as an empty array."""
+
+
 class Simple(int):
     """A decoded simple value (major type 7, not a float)."""
 
@@ -2055,7 +2060,7 @@ def _d6_float(width: int, bits: int) -> float:
 
 def d6_item(data: bytes, off: int, depth: int):
     """One item `depth` below a label's value, checked against D6.3: (value, offset after it).
-    A map comes back as its list of (key, value) pairs, since a key may be any item."""
+    A map comes back as a D6Map of its (key, value) pairs, an array as a list."""
     if depth > NESTING_LIMIT:
         raise Refused("nesting_too_deep", f"an item at depth {depth}")
     major, aux, n, off = _d6_head(data, off)
@@ -2088,7 +2093,7 @@ def d6_item(data: bytes, off: int, depth: int):
             prev = data[start:off]
             v, off = d6_item(data, off, depth + 1)
             pairs.append((k, v))
-        return pairs, off
+        return D6Map(pairs), off
     if major == 6:
         content, off = d6_item(data, off, depth + 1)
         return Tagged((n, content)), off
@@ -2292,7 +2297,7 @@ def grant_entry_digest(grant: dict) -> bytes:
 # --- D1, D7, D9, D10: Forestrie receipts of inclusion ------------------------------------------
 
 def _pairs_dict(pairs) -> dict:
-    if not isinstance(pairs, list) or not all(isinstance(p, tuple) and not isinstance(p, Tagged) for p in pairs):
+    if not isinstance(pairs, D6Map):
         raise Refused("receipt_malformed", "not a map")
     try:
         return {k: v for k, v in pairs}
@@ -2328,7 +2333,7 @@ def inclusion_proof(parts: dict):
     """D10.1, D10.3: exactly one inclusion proof, bstr .cbor [index, inclusion-path, ? ts-leaf-data],
     every path element 32 bytes. Returns (index, path, ts-leaf-data)."""
     vdp = parts["unprotected"].get(LABEL_VDP)
-    proofs = _pairs_dict(vdp).get(-1) if isinstance(vdp, list) else None
+    proofs = _pairs_dict(vdp).get(-1) if isinstance(vdp, D6Map) else None
     if not isinstance(proofs, list) or len(proofs) != 1:
         raise Refused("receipt_malformed", "a Forestrie receipt carries exactly one inclusion proof at 396 -> -1")
     if not isinstance(proofs[0], bytes):

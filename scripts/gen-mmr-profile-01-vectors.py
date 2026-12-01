@@ -377,6 +377,12 @@ def fixture():
          reject("receipt_malformed"),
          "the unprotected header an array holding tag 396 over the proofs map, not the map {396: ...}: a "
          "tagged item is not a key and a value (D10.1)"),
+        ("reject/path-empty-map", entry_ref(by_index[10]),
+         receipt(ph, [enc([10, {}, bytes.fromhex(by_index[10]["ts_leaf_data_hex"])])], peak_sigs[10]).hex(),
+         reject("receipt_malformed"),
+         "the peak receipt of the leaf at index 10 with its empty path written as the empty map (0xa0), not the "
+         "empty array (0x80): the path is an array (D10.3), and a decoder that reads both as an empty list "
+         "accepts it"),
         ("reject/short-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1][:31]]), reject("receipt_malformed"),
          "a 31-byte path element"),
         ("reject/high-s", entry_ref(s3), mint(3, sig=high_s(peak_sigs[6])), reject("signature_malleable"),

@@ -143,7 +143,7 @@ error type.
 | `path_too_long` | `inclusion_receipts`, `path_bounds` | `index_height(index) + len(path) > 62` (D10.4) |
 | `incomplete_tree_size` | `inclusion_paths` | the tree size is not a complete MMR size (D10.6) |
 | `vds_unsupported` | `inclusion_receipts` | `vds` absent, or not 3 (D7) |
-| `receipt_malformed` | `inclusion_receipts` | an attached payload, or one that is not nil (D10.2), more than one inclusion proof (D10.3), the -00 `{1, 2}` map form (D10.1), or a path element that is not 32 bytes |
+| `receipt_malformed` | `inclusion_receipts` | an attached payload, or one that is not nil (D10.2), more than one inclusion proof (D10.3), the -00 `{1, 2}` map form (D10.1), a path that is not an array, as the empty map `a0` written for an empty path is not, or a path element that is not 32 bytes |
 | `signature_invalid` | `inclusion_receipts`, `transparent_statements` | the signature does not verify over the peak the proof and the entry imply, as with tampered ts-leaf-data or another entry; or a Forestrie-Grant's owner signature does not verify over its payload |
 | `signature_malleable` | `inclusion_receipts`, `transparent_statements` | a receipt, or a Forestrie-Grant's owner signature, carrying the high-s twin (`s` > n/2) of an ES256 signature: it verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify (ADR-0073) |
 | `receipt_count` | `transparent_statements` | a Forestrie-Grant that does not carry exactly one receipt; any other transparent statement on which no receipt, or more than one, verifies under the trust root (ADR-0073) |

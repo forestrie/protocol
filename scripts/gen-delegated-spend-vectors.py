@@ -36,6 +36,7 @@ LABEL_PREFIX = "protocol vectors delegated spend: "
 # MetaMask Delegation Framework v1.3.0 deployments, which share one address
 # on every chain the framework is deployed to.
 CHAIN_ID = 84532
+AUDIT_IDTIMESTAMP = 0x019A8F9000000000  # the audit cases' entries, registered after the statements'
 USDC = bytes.fromhex("036cbd53842c5426634e7929541ec2318f3dcf7e")
 MANAGER = bytes.fromhex("db9b1e94b5b69df7e401ddbede43491141047db3")
 EXACT_EXECUTION = bytes.fromhex("146713078d39ecc1f5338309c28405ccf85abfbb")
@@ -271,12 +272,21 @@ def sign_statement(protected: bytes, payload: bytes, key: Key, v_offset: int = 0
     return cv.cbor_encode([protected, {}, payload, key.sign(cv.keccak256(sig_structure), v_offset)])
 
 
+def data_hash_form(statement: bytes) -> bytes:
+    """ADR-0072 D2's data-hash input of a statement in strict form whose unprotected header is already
+    the empty map: the statement itself, with tag 18 prepended when it is untagged. An auditor scans
+    this form, so audit offsets are into it."""
+    return statement if statement[:1] == b"\xd2" else b"\xd2" + statement
+
+
 def delegation_statement(name, d: Delegation, signer: Key, delegate_log: bytes, depth: int, purpose: dict,
                          idtimestamp: bytes, anchor: bytes = None, note: str = "", tag18: bool = False,
-                         hop_signature: bytes = None):
+                         hop_signature: bytes = None, mmr_index: int = 0):
     """A delegation statement; `anchor` overrides key 2's hash for the malformed audit cases, and
     `tag18` registers it as a tag-18 COSE_Sign1 (a leading 0xd2), which the signature does not cover.
-    `hop_signature` replaces the signature bytes in key 5, which the delegation hash does not cover."""
+    `hop_signature` replaces the signature bytes in key 5, which the delegation hash does not cover.
+    The publication is the -01 leaf at node index `mmr_index` (ADR-0072 D1 to D3): its entry-digest
+    is the data-hash of the statement, so prefix and suffix are cut from the data-hash input."""
     anchor = d.struct_hash if anchor is None else anchor
     hop = dict(d.hop(), signature=d.signature if hop_signature is None else hop_signature)
     payload = {1: 1, 2: cv.DELEGATION_TAG + anchor, 3: CHAIN_ID, 4: MANAGER, 5: cv.hop_array(hop),
@@ -285,19 +295,24 @@ def delegation_statement(name, d: Delegation, signer: Key, delegate_log: bytes, 
     data = sign_statement(protected, cv.cbor_encode(payload), signer)
     if tag18:
         data = b"\xd2" + data
-    off = data.find(cv.DELEGATION_TAG + anchor)
+    hashed = cv.data_hash_input(cv.statement_envelope(data))
+    hashed_off = hashed.find(cv.DELEGATION_TAG + anchor)
+    ts_leaf_data = cv.forestrie_ts_leaf_data(idtimestamp)
+    entry_digest = hashlib.sha256(hashed).digest()
     entry = {
         "name": name, "type": "delegation", "note": note, "signer": signer.label,
         "fields": {"chain_id": CHAIN_ID, "delegation_manager_hex": MANAGER.hex(), "delegation": d.name,
                    "delegate_log_id_hex": delegate_log.hex(), "depth": depth, "purpose": purpose},
         "cose_sign1_hex": data.hex(),
         "publication": {
-            "delegation_hash_hex": anchor.hex(), "prefix_hex": data[:off].hex(), "suffix_hex": data[off + 64:].hex(),
-            "idtimestamp_hex": idtimestamp.hex(),
-            "leaf_hex": hashlib.sha256(idtimestamp + hashlib.sha256(data).digest()).hexdigest(),
+            "delegation_hash_hex": anchor.hex(), "prefix_hex": hashed[:hashed_off].hex(),
+            "suffix_hex": hashed[hashed_off + 64:].hex(),
+            "mmr_index": mmr_index, "idtimestamp_hex": idtimestamp.hex(), "ts_leaf_data_hex": ts_leaf_data.hex(),
+            "entry_digest_hex": entry_digest.hex(),
+            "leaf_hex": cv.leaf_value(mmr_index, ts_leaf_data, entry_digest).hex(),
         },
     }
-    return entry, data, off
+    return entry, data
 
 
 def plain_statement(name, statement_type, signer: Key, fields: dict, note: str, paid_by=None,
@@ -356,47 +371,48 @@ def map_key_order():
 
 
 def statements_fixture():
-    st_ha, _, _ = delegation_statement(
+    st_ha, _ = delegation_statement(
         "delegation/D_HA", D_HA, KEYS["human statement key"], L_A, 3,
         {"description": "Agent A pays registration fees and buys research, up to 5 USDC",
          "intent_digest_hex": hashlib.sha256(INTENT_DOCUMENT.encode()).hexdigest()},
-        bytes.fromhex("019a8f6e2c000001"),
+        bytes.fromhex("019a8f6e2c000001"), mmr_index=3,
         note="the root hop, published in the human's authority log L_H by the human's statement key",
     )
-    st_ab, ab_bytes, ab_off = delegation_statement(
+    st_ab, ab_bytes = delegation_statement(
         "delegation/D_AB", D_AB, KEYS["agent A statement key"], L_B, 2,
         {"description": "Agent B pays the registration fees of log L_B"},
-        bytes.fromhex("019a8f7a11000003"),
+        bytes.fromhex("019a8f7a11000003"), mmr_index=7,
         note="a reusable hop, published in agent A's log L_A by A's statement key, never its spending key",
     )
-    st_ab_tagged, ab_tagged_bytes, ab_tagged_off = delegation_statement(
+    st_ab_tagged, ab_tagged_bytes = delegation_statement(
         "delegation/D_AB-tag18", D_AB, KEYS["agent A statement key"], L_B, 2,
         {"description": "Agent B pays the registration fees of log L_B"},
-        bytes.fromhex("019a8f7a11000004"), tag18=True,
-        note="delegation/D_AB registered as a tag-18 COSE_Sign1: the entry commits to the bytes as registered, "
-             "so the publication prefix starts with 0xd2, and the publication is the same hash at one byte more",
+        bytes.fromhex("019a8f7a11000003"), tag18=True, mmr_index=7,
+        note="delegation/D_AB registered as a tag-18 COSE_Sign1: its entry-digest, the data-hash, is "
+             "delegation/D_AB's (ADR-0072 D2), so it is the same entry, at delegation/D_AB's node index and "
+             "idtimestamp, as the queue holds one entry per statement per log (plan decision V22); the "
+             "publication's prefix and suffix are the same, and an auditor, which scans the data-hash form, "
+             "finds the publication at delegation/D_AB's offset",
     )
     a_stmt = KEYS["agent A statement key"]
-    _, mismatch, mm_off = delegation_statement(
+    _, mismatch = delegation_statement(
         "", D_AB, a_stmt, L_B, 2, {"description": "Agent B pays the registration fees of log L_B"},
         b"\x00" * 8, anchor=D_HA.struct_hash,
     )
-    _, digest_case, dg_off = delegation_statement(
+    _, digest_case = delegation_statement(
         "", D_AB, a_stmt, L_B, 2, {"description": "Agent B pays the registration fees of log L_B"},
         b"\x00" * 8, anchor=D_AB.digest,
     )
     hidden_hash = cv.DELEGATION_TAG + D_HA.struct_hash
-    _, hidden, hidden_off = delegation_statement(
+    _, hidden = delegation_statement(
         "", D_AB, a_stmt, L_B, 2, {"description": "Agent B pays the registration fees of log L_B"},
         b"\x00" * 8, hop_signature=hidden_hash + b"\x1b",
     )
-    hidden_off2 = hidden.find(hidden_hash)
     stranger = KEYS["stranger statement key"]
     other_payload = b"a statement of another type that quotes " + cv.DELEGATION_TAG + D_AB.struct_hash
     other = sign_statement(
         cv.cbor_encode({1: cv.KS256_ALG, 3: "application/octet-stream", 4: stranger.address}), other_payload, stranger
     )
-    other_off = other.find(cv.DELEGATION_TAG)
     other_reencoded = b"\x98\x04" + other[1:]
     other_tag18_long = b"\xd8\x12" + other
     # Encodings of the same statement that only the lenient read follows: none changes what the
@@ -404,7 +420,6 @@ def statements_fixture():
     # A protected header that is a bstr-wrapped integer, not a map: the bytes decode, nothing reads a type or
     # an algorithm from them, and an auditor must flag the tag in the payload, not crash on the entry.
     not_a_map = sign_statement(cv.cbor_encode(5), other_payload, stranger)
-    not_a_map_off = not_a_map.find(cv.DELEGATION_TAG)
     other_indefinite_array = b"\x9f" + other[1:] + b"\xff"
     other_protected = cv.cbor_encode({1: cv.KS256_ALG, 3: "application/octet-stream", 4: stranger.address})
     unprot_at = 1 + len(cv.cbor_encode(other_protected))
@@ -557,25 +572,58 @@ def statements_fixture():
          "purpose": {"kind": 3, "digest_hex": CREDITS_DIGEST.hex()}},
         "", unprotected={-70000: cv.DELEGATION_TAG + D_AB.struct_hash},
     )
-    ts_off = tagged_spend.find(cv.DELEGATION_TAG)
     _, tagged_revocation = plain_statement(
         "", "revocation", a_stmt,
         {"delegation_hash_hex": D_AB.struct_hash.hex(), "transaction_hash_hex": DISABLE_TX.hex(),
          "reason": "Agent B's task is finished"},
         "", unprotected={-70000: cv.DELEGATION_TAG + D_AB.struct_hash},
     )
-    tr_off = tagged_revocation.find(cv.DELEGATION_TAG)
     _, tagged18_spend = plain_statement(
         "", "spend", b_stmt,
         {"delegation_hash_hex": LEAF_CREDITS.struct_hash.hex(), "transaction_hash_hex": ONE_PAYMENT_TX.hex(),
          "purpose": {"kind": 3, "digest_hex": CREDITS_DIGEST.hex()}},
         "", unprotected={-70000: cv.DELEGATION_TAG + D_AB.struct_hash}, tag18=True,
     )
-    ts18_off = tagged18_spend.find(cv.DELEGATION_TAG)
     # The outer array's head re-encoded longer than it needs (0x98 0x04 for 0x84): the signature covers only
     # the protected header and the payload, so it still verifies, and no strict decoder reads the statement.
     reencoded_spend = b"\x98\x04" + tagged_spend[1:]
-    re_off = reencoded_spend.find(cv.DELEGATION_TAG)
+    # The same spend and revocation without the label: the unprotected header is not committed (D4), so
+    # these are what the labelled statements' data-hash forms hold.
+    _, unlabelled_spend = plain_statement(
+        "", "spend", b_stmt,
+        {"delegation_hash_hex": LEAF_CREDITS.struct_hash.hex(), "transaction_hash_hex": ONE_PAYMENT_TX.hex(),
+         "purpose": {"kind": 3, "digest_hex": CREDITS_DIGEST.hex()}},
+        "",
+    )
+    _, unlabelled_revocation = plain_statement(
+        "", "revocation", a_stmt,
+        {"delegation_hash_hex": D_AB.struct_hash.hex(), "transaction_hash_hex": DISABLE_TX.hex(),
+         "reason": "Agent B's task is finished"},
+        "",
+    )
+    # Elements an auditor locates as any well-formed items, finding each one's extent without decoding
+    # text or recursing: a nil payload, which admission accepts, with the tag in the protected header
+    # and the signature over detached content the entry does not hold; an unprotected header holding
+    # text that is not UTF-8, or 2000 nested arrays; and a payload written as a text string.
+    nil_protected = cv.cbor_encode({1: cv.KS256_ALG, 3: "application/octet-stream", 4: stranger.address,
+                                    -70000: cv.DELEGATION_TAG + D_AB.struct_hash})
+    nil_payload = (b"\x84" + cv.cbor_encode(nil_protected) + b"\xa0\xf6" + cv.cbor_encode(stranger.sign(
+        cv.keccak256(cv.cbor_encode(["Signature1", nil_protected, b"", other_payload])), 0)))
+    assert nil_payload[-68:-65] == b"\xf6\x58\x41"
+    other_unprotected_bad_utf8 = other[:unprot_at] + b"\xa1\x3a\x00\x01\x11\x6f\x62\xff\xfe" + other[unprot_at + 1:]
+    other_unprotected_deep = (other[:unprot_at] + b"\xa1\x3a\x00\x01\x11\x6f" + b"\x81" * 2000 + b"\x00"
+                              + other[unprot_at + 1:])
+    other_text_payload = (other[:pay_at - len(pay_head)] + bytes([pay_head[0] + 0x20]) + pay_head[1:]
+                          + other[pay_at:])
+    # Preimages a log could anchor as given, which are no strict data-hash form: trailing bytes after the
+    # signature, a fifth element, and bytes in which no COSE_Sign1 elements can be located.
+    with_trailing_byte = data_hash_form(other) + b"\x00"
+    with_fifth_element = b"\xd2\x85" + data_hash_form(other)[2:] + b"\x00"
+    non_cose = b"not a COSE_Sign1: " + cv.DELEGATION_TAG + D_AB.struct_hash
+    # A tag after the signature: the stranger's signature still recovers, but covers none of it.
+    with_trailing_tag = data_hash_form(other) + cv.DELEGATION_TAG + D_HA.struct_hash
+    # A stranger's statement quoting the tag that no log registered.
+    unregistered = sign_statement(other_protected, other_payload + b", never registered", stranger)
 
     spend_fields = {"delegation_hash_hex": LEAF_CREDITS.struct_hash.hex(), "transaction_hash_hex": ONE_PAYMENT_TX.hex(),
                     "purpose": {"kind": 3, "digest_hex": CREDITS_DIGEST.hex()}}
@@ -584,7 +632,7 @@ def statements_fixture():
         "", "spend", b_stmt, dict(spend_fields, purpose={"kind": "credits", "digest_hex": CREDITS_DIGEST.hex()}), "")
     _, extra_key = plain_statement("", "spend", b_stmt, spend_fields, "", extra_payload={12: b"\x00"})
     _, extra_label = plain_statement("", "spend", b_stmt, spend_fields, "", unprotected={-70000: b"\x00"})
-    _, no_description, _ = delegation_statement(
+    _, no_description = delegation_statement(
         "", D_AB, a_stmt, L_B, 2, {"intent_digest_hex": hashlib.sha256(INTENT_DOCUMENT.encode()).hexdigest()},
         b"\x00" * 8)
     decode_negatives = [
@@ -605,125 +653,151 @@ def statements_fixture():
          "cose_sign1_hex": extra_label.hex()},
     ]
 
-    def pub(off, h, verdict, key):
-        return {"offset": off, "hash_hex": h.hex(), "verdict": verdict, "signer_hex": key.address.hex() if key else None}
+    def pub(statement, h, verdict, key, needle=cv.DELEGATION_TAG, as_given=False):
+        """A publication: TAG ‖ h at `needle`'s offset in the preimage the entry anchored: the data-hash
+        form of `statement`, which is in strict form with an empty unprotected header (for a case the
+        form normalises, the strict statement whose form it is), or, `as_given`, the bytes themselves."""
+        preimage = statement if as_given else data_hash_form(statement)
+        return {"offset": preimage.find(needle), "hash_hex": h.hex(), "verdict": verdict,
+                "signer_hex": key.address.hex() if key else None}
+
+    def unpublished(reason, route):
+        """Neither the bytes as given nor the data-hash form rebuilt from them reproduces the anchored
+        leaf: they publish nothing."""
+        return {"refused": reason, "publications": [], "route": route}
+
+    # The entry each case is judged against, as PublishedEnforcer judges one: its node index, idtimestamp
+    # and leaf, the leaf rebuilt from the data-hash form a log anchored. One statement is one entry (plan
+    # decision V22), so a form a delegation statement or an earlier case already anchored keeps its place.
+    positions = {st["publication"]["entry_digest_hex"]: (st["publication"]["mmr_index"],
+                                                         bytes.fromhex(st["publication"]["idtimestamp_hex"]))
+                 for st in (st_ha, st_ab)}
+    # New entries take the leaf positions after the statements', so idtimestamps rise with node index.
+    free = (i for i in range(max(i for i, _ in positions.values()) + 1, 1 << 16) if cv.index_height(i) == 0)
+
+    def anchored(statement, as_given=False):
+        """The anchored entry of `statement`'s data-hash form (a strict statement, as for pub), or,
+        `as_given`, of the bytes themselves as the entry's preimage."""
+        digest = hashlib.sha256(statement if as_given else data_hash_form(statement)).digest()
+        if digest.hex() not in positions:
+            positions[digest.hex()] = (next(free), (AUDIT_IDTIMESTAMP + len(positions)).to_bytes(8, "big"))
+        i, idtimestamp = positions[digest.hex()]
+        return {"mmr_index": i, "idtimestamp_hex": idtimestamp.hex(),
+                "leaf_hex": cv.leaf_value(i, cv.forestrie_ts_leaf_data(idtimestamp), digest).hex()}
 
     audit_cases = [
         {"name": "well-formed/D_AB-tag18", "rule": "1b",
-         "note": "delegation/D_AB as a tag-18 COSE_Sign1: the route check and the auditor strip the tag before "
-                 "classifying, and the publication sits one byte later",
-         "cose_sign1_hex": ab_tagged_bytes.hex(),
-         "expect": {"publications": [pub(ab_tagged_off, D_AB.struct_hash, "well-formed", a_stmt)],
+         "note": "delegation/D_AB as a tag-18 COSE_Sign1: the route check strips the tag before classifying, and "
+                 "the auditor scans the data-hash form, which is one for both forms, so the publication sits at "
+                 "well-formed/D_AB's offset, in delegation/D_AB's entry",
+         "cose_sign1_hex": ab_tagged_bytes.hex(), "anchored": anchored(ab_tagged_bytes),
+         "expect": {"publications": [pub(ab_tagged_bytes, D_AB.struct_hash, "well-formed", a_stmt)],
                     "route": "accepted"}},
         {"name": "well-formed/D_AB", "rule": "1b",
          "note": "TAG ‖ H at key 2 of a delegation statement, H the struct hash of the hop at key 5",
-         "cose_sign1_hex": ab_bytes.hex(),
-         "expect": {"publications": [pub(ab_off, D_AB.struct_hash, "well-formed", a_stmt)], "route": "accepted"}},
+         "cose_sign1_hex": ab_bytes.hex(), "anchored": anchored(ab_bytes),
+         "expect": {"publications": [pub(ab_bytes, D_AB.struct_hash, "well-formed", a_stmt)], "route": "accepted"}},
         {"name": "flag/tag-in-hop-signature", "rule": "1b",
          "note": "a well-formed delegation statement of D_AB whose key 5 signature bytes also hold TAG ‖ H(D_HA): "
                  "the signature is outside the delegation hash, so the hop and its key 2 are unchanged, yet the "
                  "statement publishes D_HA as well. An auditor that reads key 2 alone reports one publication; "
                  "it must report both, and flag the second",
-         "cose_sign1_hex": hidden.hex(),
-         "expect": {"publications": [pub(hidden_off, D_AB.struct_hash, "well-formed", a_stmt),
-                                     pub(hidden_off2, D_HA.struct_hash, "flag:outside-key-2", a_stmt)],
+         "cose_sign1_hex": hidden.hex(), "anchored": anchored(hidden),
+         "expect": {"publications": [pub(hidden, D_AB.struct_hash, "well-formed", a_stmt),
+                                     pub(hidden, D_HA.struct_hash, "flag:outside-key-2", a_stmt, hidden_hash)],
                     "route": "accepted"}},
         {"name": "flag/hash-mismatch", "rule": "1b",
          "note": "key 2 publishes D_HA while key 5 shows the terms of D_AB: it publishes D_HA, and auditors flag it",
-         "cose_sign1_hex": mismatch.hex(),
-         "expect": {"publications": [pub(mm_off, D_HA.struct_hash, "flag:hash-mismatch", a_stmt)],
+         "cose_sign1_hex": mismatch.hex(), "anchored": anchored(mismatch),
+         "expect": {"publications": [pub(mismatch, D_HA.struct_hash, "flag:hash-mismatch", a_stmt)],
                     "route": "accepted"}},
         {"name": "flag/signed-digest-not-struct-hash", "rule": "1b",
          "note": "key 2 carries the EIP-712 digest D_AB's delegator signed instead of its struct hash: it publishes "
                  "a value no delegation manager ever hands an enforcer, so D_AB stays unpublished",
-         "cose_sign1_hex": digest_case.hex(),
-         "expect": {"publications": [pub(dg_off, D_AB.digest, "flag:hash-mismatch", a_stmt)], "route": "accepted"}},
+         "cose_sign1_hex": digest_case.hex(), "anchored": anchored(digest_case),
+         "expect": {"publications": [pub(digest_case, D_AB.digest, "flag:hash-mismatch", a_stmt)],
+                    "route": "accepted"}},
         {"name": "flag/tag-in-another-statement-type", "rule": "1b",
          "note": "a statement of another content type, signed by someone else with a grant to the log, quotes "
                  "TAG ‖ H(D_AB): it still publishes D_AB, and auditors flag it and attribute it to its signer",
-         "cose_sign1_hex": other.hex(),
-         "expect": {"publications": [pub(other_off, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+         "cose_sign1_hex": other.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
                     "route": "accepted"}},
         {"name": "refuse/spend-with-tag", "rule": "1a",
          "note": "a spend statement whose unprotected header carries TAG ‖ H(D_AB), under -70000, a label nothing "
-                 "assigns: the registration service "
-                 "refuses it on its route; were it anchored anyway, it would publish D_AB and auditors would flag "
-                 "it, with no signer, because the signature does not cover the unprotected header",
-         "cose_sign1_hex": tagged_spend.hex(),
-         "expect": {"publications": [pub(ts_off, D_AB.struct_hash, "flag:outside-key-2", None)],
-                    "route": "refused:tag-present"}},
+                 "assigns: the registration service refuses it on its route; anchored through its data-hash "
+                 "form, which replaces the unprotected header with an empty map (ADR-0072 D2, D4), it publishes "
+                 "nothing (anchored as given, it is flag/tag-in-unprotected-header-anchored-as-given)",
+         "cose_sign1_hex": tagged_spend.hex(), "anchored": anchored(unlabelled_spend),
+         "expect": {"publications": [], "route": "refused:tag-present"}},
         {"name": "refuse/revocation-with-tag", "rule": "1a",
          "note": "a revocation statement whose unprotected header carries TAG ‖ H(D_AB), the very hop it revokes: "
-                 "the route refuses it, as it refuses a spend; were it anchored anyway, it would publish D_AB "
-                 "and auditors would flag it, with no signer",
-         "cose_sign1_hex": tagged_revocation.hex(),
-         "expect": {"publications": [pub(tr_off, D_AB.struct_hash, "flag:outside-key-2", None)],
-                    "route": "refused:tag-present"}},
+                 "the route refuses it, as it refuses a spend; anchored through its data-hash form, which holds "
+                 "no unprotected header, it publishes nothing",
+         "cose_sign1_hex": tagged_revocation.hex(), "anchored": anchored(unlabelled_revocation),
+         "expect": {"publications": [], "route": "refused:tag-present"}},
         {"name": "refuse/spend-with-tag-tag18", "rule": "1a",
          "note": "the same spend statement registered as a tag-18 COSE_Sign1: the route check strips the tag, "
-                 "classifies it as a spend and refuses it all the same",
-         "cose_sign1_hex": tagged18_spend.hex(),
-         "expect": {"publications": [pub(ts18_off, D_AB.struct_hash, "flag:outside-key-2", None)],
-                    "route": "refused:tag-present"}},
+                 "classifies it as a spend and refuses it all the same; anchored through its data-hash form, it "
+                 "too publishes nothing",
+         "cose_sign1_hex": tagged18_spend.hex(), "anchored": anchored(unlabelled_spend),
+         "expect": {"publications": [], "route": "refused:tag-present"}},
         {"name": "refuse/spend-with-tag-reencoded", "rule": "1a",
-         "note": "the same spend statement with its outer array's head re-encoded longer than it needs: the KS256 "
-                 "signature still verifies, a strict decoder refuses it, so it cannot be classified and carries "
-                 "the tag: the route refuses it, and an auditor flags the tag with no signer",
-         "cose_sign1_hex": reencoded_spend.hex(),
-         "expect": {"publications": [{"offset": re_off, "hash_hex": D_AB.struct_hash.hex(),
-                                      "verdict": "flag:outside-key-2", "signer_hex": None}],
-                    "route": "refused:tag-present"}},
+         "note": "the same spend statement with its outer array's head re-encoded longer than it needs: admission's "
+                 "strict envelope refuses it, so the route refuses it for the envelope's reason; anchored through "
+                 "its data-hash form, which normalises the outer head, it publishes nothing",
+         "cose_sign1_hex": reencoded_spend.hex(), "anchored": anchored(unlabelled_spend),
+         "expect": {"publications": [], "route": "refused:envelope_not_shortest_form"}},
         {"name": "flag/tag-in-another-statement-type-reencoded", "rule": "1b",
-         "note": "the stranger's statement with its outer array's head written 0x98 0x04 for 0x84: the head is not "
-                 "signed, the signature still verifies, and no strict decoder reads it, but the tag sits in the "
-                 "signed payload, so an auditor still attributes it to the stranger",
-         "cose_sign1_hex": other_reencoded.hex(),
-         "expect": {"publications": [pub(other_off + 1, D_AB.struct_hash, "flag:outside-key-2", stranger)],
-                    "route": "refused:tag-present"}},
+         "note": "the stranger's statement with its outer array's head written 0x98 0x04 for 0x84: admission "
+                 "refuses it, but the data-hash form normalises the outer head, so were it anchored it would be "
+                 "the stranger's entry, and the tag in the signed payload is the stranger's",
+         "cose_sign1_hex": other_reencoded.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                    "route": "refused:envelope_not_shortest_form"}},
         {"name": "flag/tag-in-another-statement-type-tag18-long", "rule": "1b",
-         "note": "the stranger's statement led by tag 18 written 0xd8 0x12, not 0xd2: a strict decoder refuses the "
-                 "form, the signature does not cover it, and the tag in the signed payload is still the "
-                 "stranger's",
-         "cose_sign1_hex": other_tag18_long.hex(),
-         "expect": {"publications": [pub(other_off + 2, D_AB.struct_hash, "flag:outside-key-2", stranger)],
-                    "route": "refused:tag-present"}},
+         "note": "the stranger's statement led by tag 18 written 0xd8 0x12, not 0xd2: admission refuses the head, "
+                 "but the data-hash form always begins 0xd2, so the tag in the signed payload is the stranger's",
+         "cose_sign1_hex": other_tag18_long.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                    "route": "refused:envelope_not_shortest_form"}},
         {"name": "flag/tag-in-another-statement-type-indefinite-array", "rule": "1b",
-         "note": "the stranger's statement with its outer array written indefinite (0x9f ... 0xff): a strict "
-                 "decoder refuses it, the signature does not cover it, and the tag in the signed payload is "
-                 "still the stranger's",
-         "cose_sign1_hex": other_indefinite_array.hex(),
-         "expect": {"publications": [pub(other_off, D_AB.struct_hash, "flag:outside-key-2", stranger)],
-                    "route": "refused:tag-present"}},
+         "note": "the stranger's statement with its outer array written indefinite (0x9f ... 0xff): admission "
+                 "refuses it, but the data-hash form rebuilds the array head, so the tag in the signed payload "
+                 "is the stranger's",
+         "cose_sign1_hex": other_indefinite_array.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                    "route": "refused:envelope_not_shortest_form"}},
         {"name": "flag/tag-in-another-statement-type-unprotected-simple", "rule": "1b",
          "note": "the stranger's statement with {-70000: true} in the unprotected header, a simple value anyone "
-                 "holding the statement can add: the signature does not cover it, and the tag in the signed "
-                 "payload is still the stranger's",
-         "cose_sign1_hex": other_unprotected_true.hex(),
-         "expect": {"publications": [pub(other_off + 6, D_AB.struct_hash, "flag:outside-key-2", stranger)],
-                    "route": "refused:tag-present"}},
+                 "holding the statement can add: the strict envelope admits it, its data-hash form is the "
+                 "stranger's statement's, and the tag in the signed payload is still the stranger's; nothing in "
+                 "the unprotected header changes the statement's content type, so the route accepts it (D4)",
+         "cose_sign1_hex": other_unprotected_true.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                    "route": "accepted"}},
         {"name": "flag/tag-in-another-statement-type-chunked-payload", "rule": "1b",
          "note": "the stranger's statement with its payload written as an indefinite-length byte string of two "
-                 "chunks: the signature covers the chunks' concatenation, so the tag, inside one chunk, is "
-                 "the stranger's",
-         "cose_sign1_hex": other_chunked.hex(),
-         "expect": {"publications": [pub(other_chunked.find(cv.DELEGATION_TAG), D_AB.struct_hash,
-                                         "flag:outside-key-2", stranger)],
-                    "route": "refused:tag-present"}},
+                 "chunks: admission refuses it, but were it anchored, the chunks would survive into its data-hash "
+                 "form, and PublishedEnforcer proves the tag's presence, not the form, so it publishes D_AB, "
+                 "flagged malformed-entry and attributed to the stranger, as the tag sits in the signed payload",
+         "cose_sign1_hex": other_chunked.hex(), "anchored": anchored(other_chunked),
+         "expect": {"publications": [pub(other_chunked, D_AB.struct_hash, "flag:malformed-entry", stranger)],
+                    "route": "refused:envelope_not_shortest_form"}},
         {"name": "flag/tag-in-another-statement-type-high-s", "rule": "1b",
          "note": "the stranger's statement with its KS256 signature malleated to (r, n - s, recid ^ 1): it is "
                  "not low-s, so no verifier accepts it, but it still proves the stranger's key signed these "
-                 "bytes, and the tag in the signed payload is the stranger's; it decodes strictly, so the "
-                 "route accepts it",
-         "cose_sign1_hex": other_high_s.hex(),
-         "expect": {"publications": [pub(other_off, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                 "bytes, and the tag in the signed payload is the stranger's; the envelope admits it, as it "
+                 "checks no signature, and it is of another content type, so the route accepts it",
+         "cose_sign1_hex": other_high_s.hex(), "anchored": anchored(other_high_s),
+         "expect": {"publications": [pub(other_high_s, D_AB.struct_hash, "flag:outside-key-2", stranger)],
                     "route": "accepted"}},
         *[{"name": f"flag/tag-in-another-statement-type-v{v}", "rule": "1b",
            "note": f"the stranger's statement with its KS256 signature's last byte {v}, not the recovery id "
                    f"{v - 27}: canopy and univocity accept it, so an auditor normalises it before it recovers, "
                    "and attributes the tag to the stranger",
-           "cose_sign1_hex": other_v[v].hex(),
-           "expect": {"publications": [pub(other_v[v].find(cv.DELEGATION_TAG), D_AB.struct_hash,
-                                           "flag:outside-key-2", stranger)],
+           "cose_sign1_hex": other_v[v].hex(), "anchored": anchored(other_v[v]),
+           "expect": {"publications": [pub(other_v[v], D_AB.struct_hash, "flag:outside-key-2", stranger)],
                       "route": "accepted"}} for v in (27, 28)],
         {"name": "flag/tag-in-contract-signed-statement-attested", "rule": "1b",
          "note": "a statement whose kid is a contract with code, signed with an owner's key, and an ERC-1271 "
@@ -731,55 +805,141 @@ def statements_fixture():
                  "contract's, not the owner's the signature recovers to",
          "auditor": {"chain_id": CHAIN_ID, "kid_has_code": True, "registration_block": 123456,
                      "attestations": [safe_attestation]},
-         "cose_sign1_hex": safe_statement.hex(),
-         "expect": {"publications": [pub(safe_statement.find(cv.DELEGATION_TAG), D_AB.struct_hash,
-                                         "flag:outside-key-2", safe)],
+         "cose_sign1_hex": safe_statement.hex(), "anchored": anchored(safe_statement),
+         "expect": {"publications": [pub(safe_statement, D_AB.struct_hash, "flag:outside-key-2", safe)],
                     "route": "accepted"}},
         {"name": "flag/tag-in-contract-signed-statement-unattested", "rule": "1b",
          "note": "the same statement with no attestation: the kid has code, so the recovered owner is not "
                  "the signer, and the tag is reported unattributed",
          "auditor": {"chain_id": CHAIN_ID, "kid_has_code": True, "registration_block": 123456, "attestations": []},
-         "cose_sign1_hex": safe_statement.hex(),
-         "expect": {"publications": [pub(safe_statement.find(cv.DELEGATION_TAG), D_AB.struct_hash,
-                                         "flag:outside-key-2", None)],
+         "cose_sign1_hex": safe_statement.hex(), "anchored": anchored(safe_statement),
+         "expect": {"publications": [pub(safe_statement, D_AB.struct_hash, "flag:outside-key-2", None)],
                     "route": "accepted"}},
         {"name": "flag/tag-in-contract-signed-statement-attested-at-another-block", "rule": "1b",
          "note": "the same attestation, but from a block after the entry's registration: the contract's signer "
                  "set or the signature may have changed since, so it attributes nobody and the tag is unattributed",
          "auditor": {"chain_id": CHAIN_ID, "kid_has_code": True, "registration_block": 123456,
                      "attestations": [dict(safe_attestation, block_number=123457)]},
-         "cose_sign1_hex": safe_statement.hex(),
-         "expect": {"publications": [pub(safe_statement.find(cv.DELEGATION_TAG), D_AB.struct_hash,
-                                         "flag:outside-key-2", None)],
+         "cose_sign1_hex": safe_statement.hex(), "anchored": anchored(safe_statement),
+         "expect": {"publications": [pub(safe_statement, D_AB.struct_hash, "flag:outside-key-2", None)],
                     "route": "accepted"}},
         {"name": "flag/tag-in-another-statement-type-unprotected-not-a-map", "rule": "1b",
-         "note": "the stranger's statement with the integer 0 as its unprotected header: the signature does not "
-                 "cover it, canopy's grant-data path reads it as an empty map and admits the statement, and the "
-                 "tag in the signed payload is still the stranger's",
-         "cose_sign1_hex": other_unprotected_int.hex(),
-         "expect": {"publications": [pub(other_off, D_AB.struct_hash, "flag:outside-key-2", stranger)],
-                    "route": "refused:tag-present"}},
+         "note": "the stranger's statement with the integer 0 as its unprotected header: admission requires a "
+                 "map, but the data-hash form replaces the unprotected header with an empty one, so the tag in "
+                 "the signed payload is the stranger's",
+         "cose_sign1_hex": other_unprotected_int.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                    "route": "refused:envelope_malformed"}},
         {"name": "flag/tag-in-another-statement-type-24-element-array", "rule": "1b",
          "note": "the stranger's statement in an outer array of 24 elements, the first four the COSE_Sign1 and "
-                 "twenty more after them: the signature covers none of that, canopy admits any array of four or "
-                 "more, and the tag in the signed payload is still the stranger's",
-         "cose_sign1_hex": other_long_array.hex(),
-         "expect": {"publications": [pub(other_off + 1, D_AB.struct_hash, "flag:outside-key-2", stranger)],
-                    "route": "refused:tag-present"}},
+                 "twenty more after them: admission requires exactly four, but the data-hash form takes the "
+                 "first four, so the tag in the signed payload is the stranger's",
+         "cose_sign1_hex": other_long_array.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                    "route": "refused:envelope_malformed"}},
         {"name": "flag/tag-in-protected-header-running-into-unprotected", "rule": "1b",
          "note": "the stranger's statement whose protected header ends in TAG ‖ H[:31], the empty unprotected "
-                 "header's 0xa0 being H's last byte: the signer wrote every byte of the tag, so an auditor "
-                 "attributes it to the stranger, though the 32 bytes of H reach into the unsigned header",
-         "cose_sign1_hex": other_split.hex(),
-         "expect": {"publications": [pub(other_split_off, split_hash, "flag:outside-key-2", stranger)],
+                 "header's 0xa0 being H's last byte, as it is in every data-hash form: the signer wrote every "
+                 "byte of the tag, so an auditor attributes it to the stranger, though the 32 bytes of H reach "
+                 "past the protected header",
+         "cose_sign1_hex": other_split.hex(), "anchored": anchored(other_split),
+         "expect": {"publications": [pub(other_split, split_hash, "flag:outside-key-2", stranger)],
                     "route": "accepted"}},
         {"name": "flag/tag-in-statement-with-protected-not-a-map", "rule": "1b",
-         "note": "a statement whose protected header is the integer 5, not a map: it has no content type and no "
-                 "algorithm, so the route refuses it as unclassifiable and an auditor flags the tag in its "
-                 "payload and attributes it to nobody, rather than failing on the entry",
-         "cose_sign1_hex": not_a_map.hex(),
-         "expect": {"publications": [pub(not_a_map_off, D_AB.struct_hash, "flag:outside-key-2", None)],
+         "note": "a statement whose protected header is the integer 5, not a map: the route refuses it, but were "
+                 "it anchored, the header would survive into its data-hash form, and PublishedEnforcer proves the "
+                 "tag's presence, not the form, so it publishes D_AB, flagged malformed-entry; with no map there "
+                 "is no algorithm or kid to name a signer, so it is attributed to nobody; neither fails on the entry",
+         "cose_sign1_hex": not_a_map.hex(), "anchored": anchored(not_a_map),
+         "expect": {"publications": [pub(not_a_map, D_AB.struct_hash, "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-unanchored-statement", "rule": "1b",
+         "note": "a stranger's statement quoting TAG ‖ H(D_AB) that was never registered, judged against the "
+                 "stranger's anchored entry (flag/tag-in-another-statement-type's node index, idtimestamp and "
+                 "leaf): its data-hash form reproduces another leaf, so it publishes nothing",
+         "cose_sign1_hex": unregistered.hex(), "anchored": anchored(other),
+         "expect": unpublished("not_anchored", "accepted")},
+        {"name": "flag/tag-in-protected-header-nil-payload", "rule": "1b",
+         "note": "a stranger's statement, given untagged, with TAG ‖ H(D_AB) in its protected header and a nil "
+                 "payload (0xf6), which admission accepts: the auditor locates the nil payload, anchors the "
+                 "rebuilt data-hash form and flags the tag outside-key-2; the signature covers detached content "
+                 "the entry does not hold, so no signer is recovered and the tag is attributed to nobody",
+         "cose_sign1_hex": nil_payload.hex(), "anchored": anchored(nil_payload),
+         "expect": {"publications": [pub(nil_payload, D_AB.struct_hash, "flag:outside-key-2", None)],
+                    "route": "accepted"}},
+        {"name": "flag/tag-in-another-statement-type-unprotected-invalid-utf8", "rule": "1b",
+         "note": "the stranger's statement with {-70000: a text string that is not UTF-8} in its unprotected "
+                 "header: the auditor finds the header's extent without decoding its text, so the verdict is "
+                 "the stranger's statement's",
+         "cose_sign1_hex": other_unprotected_bad_utf8.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                    "route": "accepted"}},
+        {"name": "flag/tag-in-another-statement-type-unprotected-deeply-nested", "rule": "1b",
+         "note": "the stranger's statement with 2000 nested arrays under -70000 in its unprotected header: the "
+                 "auditor finds the header's extent without recursing, so the verdict is the stranger's "
+                 "statement's",
+         "cose_sign1_hex": other_unprotected_deep.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                    "route": "accepted"}},
+        {"name": "flag/tag-in-another-statement-type-payload-as-text", "rule": "1b",
+         "note": "the stranger's statement with its payload, which holds the tag, written as a text string "
+                 "(0x78 for 0x58) that is not UTF-8: the auditor locates it, and the wrong type survives into "
+                 "the data-hash form, so the tag is flagged malformed-entry; a text string is no signed range, "
+                 "so it is attributed to nobody",
+         "cose_sign1_hex": other_text_payload.hex(), "anchored": anchored(other_text_payload),
+         "expect": {"publications": [pub(other_text_payload, D_AB.struct_hash, "flag:malformed-entry", None)],
+                    "route": "refused:envelope_malformed"}},
+        {"name": "flag/tag-in-entry-with-trailing-bytes", "rule": "1b",
+         "note": "the stranger's statement in its data-hash form with 0x00 after the signature, anchored as "
+                 "given: PublishedEnforcer accepts any prefix ‖ TAG ‖ H ‖ suffix that hashes to the anchored "
+                 "entry-digest, so it publishes D_AB; the bytes are not a strict data-hash form, so it is "
+                 "flagged malformed-entry, attributed to the stranger, as a lenient read places the tag in "
+                 "the signed payload",
+         "cose_sign1_hex": with_trailing_byte.hex(), "anchored": anchored(with_trailing_byte, as_given=True),
+         "expect": {"publications": [pub(with_trailing_byte, D_AB.struct_hash, "flag:malformed-entry", stranger,
+                                         as_given=True)],
+                    "route": "refused:envelope_malformed"}},
+        {"name": "flag/tag-in-entry-with-a-fifth-element", "rule": "1b",
+         "note": "the stranger's statement in its data-hash form with a fifth element, 0x00, in an array of "
+                 "five, anchored as given: it publishes D_AB, flagged malformed-entry, attributed to the "
+                 "stranger, as a lenient read skips elements after the fourth",
+         "cose_sign1_hex": with_fifth_element.hex(), "anchored": anchored(with_fifth_element, as_given=True),
+         "expect": {"publications": [pub(with_fifth_element, D_AB.struct_hash, "flag:malformed-entry", stranger,
+                                         as_given=True)],
+                    "route": "refused:envelope_malformed"}},
+        {"name": "flag/tag-after-the-signature", "rule": "1b",
+         "note": "the stranger's statement in its data-hash form followed by TAG ‖ H(D_HA), anchored as given: "
+                 "the signature recovers to the stranger and covers the tag in the payload, so H(D_AB) is the "
+                 "stranger's; it covers nothing after the signature, so H(D_HA) is attributed to nobody, "
+                 "though the signer is known. Both are flagged malformed-entry, the bytes being no strict "
+                 "data-hash form",
+         "cose_sign1_hex": with_trailing_tag.hex(), "anchored": anchored(with_trailing_tag, as_given=True),
+         "expect": {"publications": [
+             pub(with_trailing_tag, D_AB.struct_hash, "flag:malformed-entry", stranger, as_given=True),
+             pub(with_trailing_tag, D_HA.struct_hash, "flag:malformed-entry", None,
+                 cv.DELEGATION_TAG + D_HA.struct_hash, as_given=True)],
+                    "route": "refused:envelope_malformed"}},
+        {"name": "flag/tag-in-unprotected-header-anchored-as-given", "rule": "1b",
+         "note": "refuse/spend-with-tag's bytes, untagged, its unprotected header carrying TAG ‖ H(D_AB), "
+                 "anchored as given rather than through its data-hash form: the bytes are no strict data-hash "
+                 "form, so the tag publishes D_AB flagged malformed-entry; no signed range holds it, so it is "
+                 "attributed to nobody, though agent B's signature recovers",
+         "cose_sign1_hex": tagged_spend.hex(), "anchored": anchored(tagged_spend, as_given=True),
+         "expect": {"publications": [pub(tagged_spend, D_AB.struct_hash, "flag:malformed-entry", None,
+                                         as_given=True)],
                     "route": "refused:tag-present"}},
+        {"name": "flag/tag-in-non-cose-entry", "rule": "1b",
+         "note": "bytes that are no COSE_Sign1 (a text string head, then TAG ‖ H(D_AB)), anchored as given: no "
+                 "elements can be located, yet PublishedEnforcer accepts them, so they publish D_AB, flagged "
+                 "malformed-entry and attributed to nobody",
+         "cose_sign1_hex": non_cose.hex(), "anchored": anchored(non_cose, as_given=True),
+         "expect": {"publications": [pub(non_cose, D_AB.struct_hash, "flag:malformed-entry", None, as_given=True)],
+                    "route": "refused:envelope_malformed"}},
+        {"name": "flag/tag-in-unanchored-non-cose-bytes", "rule": "1b",
+         "note": "the same bytes judged against the stranger's anchored entry: they reproduce another leaf, "
+                 "and no data-hash form can be rebuilt from them, so they publish nothing",
+         "cose_sign1_hex": non_cose.hex(), "anchored": anchored(other),
+         "expect": unpublished("not_anchored", "refused:envelope_malformed")},
     ]
     return {
         "version": 1,
@@ -801,7 +961,15 @@ def statements_fixture():
             "delegation_signature": "65 bytes r || s || v, v 27 or 28, low s, over the typed-data digest",
             "statement_signature": "KS256: 65 bytes r || s || v, v the recovery id 0 or 1 (an auditor also accepts 27 or 28), low s",
             "cose_sign1": "attached payload, empty unprotected header except in the refuse cases; untagged, or a "
-                          "single leading tag 18 (0xd2) in the -tag18 vectors, which the entry commits to as registered",
+                          "single leading tag 18 (0xd2) in the -tag18 vectors; both forms give one data-hash (ADR-0072 D2)",
+            "audit": "an auditor judges an anchored entry, as PublishedEnforcer does. The entry's preimage is the "
+                     "bytes as given, when their SHA-256 as the entry-digest gives anchored.leaf_hex at "
+                     "anchored.mmr_index with anchored.idtimestamp_hex, or else the data-hash form (0xd2 0x84, "
+                     "protected, 0xa0, payload, signature) rebuilt from the four COSE_Sign1 elements as written, "
+                     "when they can be located and it gives that leaf; otherwise the case gives refused: "
+                     "not_anchored and publishes nothing. Every TAG ‖ H in the preimage publishes H, at its offset "
+                     "there. A preimage that is not a strict data-hash form flags every publication "
+                     "malformed-entry",
             "test_key": "private_key_d_hex is keccak256 of the label, reduced mod n; a test scalar, never a "
                         "deployed key",
             "account": "address_hex is the low 20 bytes of keccak256 of the label; nobody holds its key",

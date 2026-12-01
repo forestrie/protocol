@@ -2,27 +2,38 @@
 
 A worked guide to the **leaf commitment** and the **grant** wire format, with
 code in Go, TypeScript and Python that reproduces the fixtures under
-[`fixtures/`](README.md). The normative definitions are in
-[log authority and grants](../spec/log-authority-and-grants.md): §2.1 for the
-wire map and §4 for the commitment. Where this guide and that document
-differ, that document is right.
+[`fixtures/`](README.md). The normative definitions are
+[ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D1 and D3 for the
+leaf, and [log authority and grants](../spec/log-authority-and-grants.md)
+§2.1 for the wire map. Where this guide and those documents differ, they
+are right.
 
 **Implementations**: univocity `LibLogState.sol` (`_leafCommitment`), `LibLeafEncoding.sol` (`innerPreimage`, `leafCommitment`), `src/interfaces/types.sol` (`PublishGrant`); canopy [grant codec](https://github.com/forestrie/canopy/blob/main/packages/shared/encoding/src/grant-codec.ts); go-univocity [`grant/cborcodec.go`](https://github.com/forestrie/go-univocity/blob/main/grant/cborcodec.go).
 
 ---
 
-## 1. Leaf commitment (hashing)
+## 1. The grant leaf
 
-The authority log leaf is the 32-byte SHA-256 output of the commitment specified in [log authority and grants §4](../spec/log-authority-and-grants.md#4-the-commitment):
+A grant is an "other application" entry of draft-ietf-scitt-receipts-mmr-profile-01
+(§4.1): its entry-digest is the SHA-256 of its packed fields, the **inner
+hash** (ADR-0072 D3). The leaf binds that digest to the node index at which
+it is stored and to the ts-leaf-data the sequencer fixes, `0x01 ‖
+idtimestamp` (D1):
 
 ```
-leafCommitment = sha256( grantIDTimestampBe || sha256( inner ) )
-inner          = logId(32) || grant(32) || maxHeight_be(8) || minGrowth_be(8) || ownerLogId(32) || grantData
+inner        = logId(32) || grant(32) || maxHeight_be(8) || minGrowth_be(8) || ownerLogId(32) || grantData
+entry-digest = sha256( inner )
+ts-leaf-data = 0x01 || idtimestamp_be(8)
+leaf         = sha256( 0x00 || be8(mmrIndex + 1) || sha256( ts-leaf-data ) || entry-digest )
 ```
 
-Fixed-length fields match Solidity `PublishGrant` and `abi.encodePacked`: **logId** and **ownerLogId** are 32 bytes (bytes32); **grant** is 32 bytes (uint256). Off-chain we typically have 16-byte log IDs and 8-byte grant flags; they are **padded** for the inner preimage:
+`mmrIndex` is the node index of the leaf, never its leaf ordinal. Fixed-length
+fields match Solidity `PublishGrant` and `abi.encodePacked`: **logId** and
+**ownerLogId** are 32 bytes (bytes32); **grant** is 32 bytes (uint256). Off-chain
+we typically have 16-byte log IDs and 8-byte grant flags; they are **padded**
+for the inner preimage:
 
-- **grantIDTimestampBe**: 8 bytes, big-endian uint64 (unique grant timestamp / idtimestamp).
+- **idtimestamp**: 8 bytes, big-endian uint64, in ts-leaf-data after the version byte `0x01`.
 - **logId**: 32 bytes in inner preimage. 16-byte UUID is **left-padded** to 32 (leading zeros; value in least-significant bytes).
 - **grant**: 32 bytes in inner preimage. 8-byte grant flags go in the **low 8 bytes** (big-endian); high 24 bytes zero.
 - **maxHeight**: 8 bytes, big-endian uint64 (0 = no limit).
@@ -32,7 +43,7 @@ Fixed-length fields match Solidity `PublishGrant` and `abi.encodePacked`: **logI
 
 Concatenation is **without length prefixes** (Solidity `abi.encodePacked` style). Left-padding is used so that the original bytes occupy the least-significant (right) positions, consistent with big-endian layout for fixed-size fields. The **request** (GC_AUTH_LOG / GC_DATA_LOG) is **not** in the leaf; it is supplied at `publishCheckpoint` time.
 
-**Grant sequencing.** When enqueueing a grant for sequencing, the value used as **ContentHash** (fed to the DO and to ranger) is the **inner hash** = `sha256(inner preimage)`. Idtimestamp is **not** included; ranger assigns it and computes `leafHash = H(idTimestampBE || ContentHash)`. So implementations must expose or compute the 32-byte inner hash for the grant-sequencing path (e.g. go-univocity `InnerHash` / `InnerHashFromGrant`).
+**Grant sequencing.** When enqueueing a grant for sequencing, the value fed to the sequencer is the **inner hash**, the grant's entry-digest. The idtimestamp is **not** in it: the sequencer assigns the idtimestamp and the node index, and computes the leaf above. So implementations must expose or compute the 32-byte inner hash for the grant-sequencing path.
 
 ---
 
@@ -40,21 +51,24 @@ Concatenation is **without length prefixes** (Solidity `abi.encodePacked` style)
 
 Stored grant fields (canopy and arbor use 16-byte log IDs and 8-byte grant flags). For the **leaf inner preimage**, they are encoded with fixed sizes to match Solidity (see §1):
 
-| Field          | Stored / API  | In inner preimage     | Notes                          |
-|----------------|---------------|------------------------|---------------------------------|
-| idtimestamp    | 8 bytes, BE   | (outer only)           | Unique grant timestamp         |
-| logId          | 16 bytes      | 32 bytes (left-pad)   | Target log                      |
-| grantFlags     | 8 bytes       | 32 bytes (low 8)       | GF_* bitmap                     |
-| maxHeight      | 8 bytes, BE   | 8 bytes, BE            | Optional bound (0 = none)       |
-| minGrowth      | 8 bytes, BE   | 8 bytes, BE            | Min growth per checkpoint       |
-| ownerLogId     | 16 bytes      | 32 bytes (left-pad)   | Owner (authority) log           |
-| grantData      | variable      | variable                | Opaque (e.g. signer key)        |
+| Field          | Stored / API  | In the leaf                          | Notes                          |
+|----------------|---------------|--------------------------------------|---------------------------------|
+| idtimestamp    | 8 bytes, BE   | ts-leaf-data, after `0x01`           | Unique grant timestamp         |
+| logId          | 16 bytes      | inner: 32 bytes (left-pad)           | Target log                      |
+| grantFlags     | 8 bytes       | inner: 32 bytes (low 8)              | GF_* bitmap                     |
+| maxHeight      | 8 bytes, BE   | inner: 8 bytes, BE                   | Optional bound (0 = none)       |
+| minGrowth      | 8 bytes, BE   | inner: 8 bytes, BE                   | Min growth per checkpoint       |
+| ownerLogId     | 16 bytes      | inner: 32 bytes (left-pad)           | Owner (authority) log           |
+| grantData      | variable      | inner: variable                      | Opaque (e.g. signer key)        |
 
 These seven fields are the whole grant. `grantData` is the sole statement-signer binding; there is no separate signer or kind field on the wire or in the commitment.
 
 ---
 
-## 3. Encoding / decoding examples
+## 3. Computing the leaf
+
+Each example computes vector 1 of `fixtures/leaf_vectors.json` with the
+standard library alone.
 
 ### 3.1 Go
 
@@ -62,33 +76,37 @@ These seven fields are the whole grant. `grantData` is the sole statement-signer
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"github.com/forestrie/go-univocity/grant"
 )
 
+func padLeft(b []byte, n int) []byte { return append(make([]byte, n-len(b)), b...) }
+
 func main() {
-	idTs := [8]byte{0, 0, 0, 0, 0, 0, 0, 1}
-	logId, _ := hex.DecodeString("000102030405060708090a0b0c0d0e0f")
+	logID, _ := hex.DecodeString("000102030405060708090a0b0c0d0e0f")
 	flags, _ := hex.DecodeString("0000000000000001")
-	ownerLogId, _ := hex.DecodeString("101112131415161718191a1b1c1d1e1f")
+	ownerLogID, _ := hex.DecodeString("101112131415161718191a1b1c1d1e1f")
 	grantData, _ := hex.DecodeString("abcd")
+	idts, _ := hex.DecodeString("0000000000000001")
+	var mmrIndex uint64 = 0
 
-	leaf := grant.LeafCommitment(idTs, logId, flags, 1000, 1, ownerLogId, grantData)
+	inner := padLeft(logID, 32)
+	inner = append(inner, padLeft(flags, 32)...)
+	inner = binary.BigEndian.AppendUint64(inner, 1000) // maxHeight
+	inner = binary.BigEndian.AppendUint64(inner, 1)    // minGrowth
+	inner = append(inner, padLeft(ownerLogID, 32)...)
+	inner = append(inner, grantData...)
+	entryDigest := sha256.Sum256(inner)
+
+	tsLeafData := sha256.Sum256(append([]byte{0x01}, idts...))
+	pre := binary.BigEndian.AppendUint64([]byte{0x00}, mmrIndex+1)
+	pre = append(append(pre, tsLeafData[:]...), entryDigest[:]...)
+	leaf := sha256.Sum256(pre)
 	fmt.Println(hex.EncodeToString(leaf[:]))
-	// 0bc4a0d26f57d59ca4dc604865be4c49a6221f1cbe65840e95e9905d02b30ea0
+	// 41da44be6933d3b56eb424d1700fb202781522e65f0171656b1e2c1fbf72d6ac
 }
-```
-
-Decode from hex and compute leaf (same formula):
-
-```go
-	idTsHex := "0000000000000001"
-	logIdHex := "000102030405060708090a0b0c0d0e0f"
-	// ... decode each with hex.DecodeString, then:
-	var idTsArr [8]byte
-	copy(idTsArr[:], idTs)
-	leaf := grant.LeafCommitment(idTsArr, logId, flags, maxHeight, minGrowth, ownerLogId, grantData)
 ```
 
 ### 3.2 TypeScript
@@ -96,60 +114,57 @@ Decode from hex and compute leaf (same formula):
 ```typescript
 import { createHash } from "crypto";
 
-const INNER_LOG_ID_BYTES = 32;
-const INNER_GRANT_BYTES = 32;
+const sha256 = (b: Buffer) => createHash("sha256").update(b).digest();
 
-function u64Be(n: number): Buffer {
+function u64Be(n: bigint): Buffer {
   const b = Buffer.alloc(8);
-  b.writeBigUInt64BE(BigInt(n));
+  b.writeBigUInt64BE(n);
   return b;
 }
 
-function padLeft(b: Buffer, limit: number): Buffer {
-  if (b.length >= limit) return b.length === limit ? b : b.subarray(0, limit);
-  const out = Buffer.alloc(limit);
-  b.copy(out, limit - b.length);
-  return out;
+function padLeft(b: Buffer, size: number): Buffer {
+  return Buffer.concat([Buffer.alloc(size - b.length), b]);
 }
 
-function padGrant32(flags: Buffer): Buffer {
-  const out = Buffer.alloc(32);
-  if (flags.length >= 8) flags.subarray(-8).copy(out, 24);
-  else if (flags.length > 0) flags.copy(out, 32 - flags.length);
-  return out;
-}
-
-function leafCommitment(
-  grantIDTimestampBe: Buffer,
+function grantLeaf(
+  mmrIndex: bigint,
+  idtimestampBe: Buffer,
   logId: Buffer,
   grantFlags: Buffer,
-  maxHeight: number,
-  minGrowth: number,
+  maxHeight: bigint,
+  minGrowth: bigint,
   ownerLogId: Buffer,
   grantData: Buffer
 ): Buffer {
-  const inner = Buffer.concat([
-    padLeft(logId, 32),
-    padGrant32(grantFlags),
-    u64Be(maxHeight),
-    u64Be(minGrowth),
-    padLeft(ownerLogId, 32),
-    grantData,
-  ]);
-  const innerHash = createHash("sha256").update(inner).digest();
-  return createHash("sha256")
-    .update(Buffer.concat([grantIDTimestampBe, innerHash]))
-    .digest();
+  const entryDigest = sha256(
+    Buffer.concat([
+      padLeft(logId, 32),
+      padLeft(grantFlags, 32),
+      u64Be(maxHeight),
+      u64Be(minGrowth),
+      padLeft(ownerLogId, 32),
+      grantData,
+    ])
+  );
+  const tsLeafData = Buffer.concat([Buffer.from([0x01]), idtimestampBe]);
+  return sha256(
+    Buffer.concat([Buffer.from([0x00]), u64Be(mmrIndex + 1n), sha256(tsLeafData), entryDigest])
+  );
 }
 
-const idTs = Buffer.from("0000000000000001", "hex");
-const logId = Buffer.from("000102030405060708090a0b0c0d0e0f", "hex");
-const flags = Buffer.from("0000000000000001", "hex");
-const ownerLogId = Buffer.from("101112131415161718191a1b1c1d1e1f", "hex");
-const grantData = Buffer.from("abcd", "hex");
-const leaf = leafCommitment(idTs, logId, flags, 1000, 1, ownerLogId, grantData);
+const hex = (h: string) => Buffer.from(h, "hex");
+const leaf = grantLeaf(
+  0n,
+  hex("0000000000000001"),
+  hex("000102030405060708090a0b0c0d0e0f"),
+  hex("0000000000000001"),
+  1000n,
+  1n,
+  hex("101112131415161718191a1b1c1d1e1f"),
+  hex("abcd")
+);
 console.log(leaf.toString("hex"));
-// 0bc4a0d26f57d59ca4dc604865be4c49a6221f1cbe65840e95e9905d02b30ea0
+// 41da44be6933d3b56eb424d1700fb202781522e65f0171656b1e2c1fbf72d6ac
 ```
 
 ### 3.3 Python
@@ -157,60 +172,49 @@ console.log(leaf.toString("hex"));
 ```python
 import hashlib
 
-INNER_LOG_ID_BYTES = 32
-INNER_GRANT_BYTES = 32
+def pad_left(b: bytes, size: int) -> bytes:
+    return b"\x00" * (size - len(b)) + b
 
-def u64_be(n: int) -> bytes:
-    return n.to_bytes(8, "big")
-
-def pad_left(b: bytes, limit: int) -> bytes:
-    if len(b) >= limit:
-        return b[:limit] if len(b) > limit else b
-    return b"\x00" * (limit - len(b)) + b
-
-def pad_grant32(flags: bytes) -> bytes:
-    out = bytearray(32)
-    if len(flags) >= 8:
-        out[24:32] = flags[-8:]
-    elif len(flags) > 0:
-        out[32 - len(flags) : 32] = flags
-    return bytes(out)
-
-def leaf_commitment(
-    grant_id_timestamp_be: bytes,
-    log_id: bytes,
-    grant_flags: bytes,
-    max_height: int,
-    min_growth: int,
-    owner_log_id: bytes,
-    grant_data: bytes,
-) -> bytes:
+def grant_leaf(mmr_index, idtimestamp_be, log_id, grant_flags, max_height, min_growth, owner_log_id, grant_data):
     inner = (
         pad_left(log_id, 32)
-        + pad_grant32(grant_flags)
-        + u64_be(max_height)
-        + u64_be(min_growth)
+        + pad_left(grant_flags, 32)
+        + max_height.to_bytes(8, "big")
+        + min_growth.to_bytes(8, "big")
         + pad_left(owner_log_id, 32)
         + grant_data
     )
-    inner_hash = hashlib.sha256(inner).digest()
-    return hashlib.sha256(grant_id_timestamp_be + inner_hash).digest()
+    entry_digest = hashlib.sha256(inner).digest()
+    ts_leaf_data = b"\x01" + idtimestamp_be
+    return hashlib.sha256(
+        b"\x00" + (mmr_index + 1).to_bytes(8, "big") + hashlib.sha256(ts_leaf_data).digest() + entry_digest
+    ).digest()
 
-id_ts = bytes.fromhex("0000000000000001")
-log_id = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
-flags = bytes.fromhex("0000000000000001")
-owner_log_id = bytes.fromhex("101112131415161718191a1b1c1d1e1f")
-grant_data = bytes.fromhex("abcd")
-leaf = leaf_commitment(id_ts, log_id, flags, 1000, 1, owner_log_id, grant_data)
+leaf = grant_leaf(
+    0,
+    bytes.fromhex("0000000000000001"),
+    bytes.fromhex("000102030405060708090a0b0c0d0e0f"),
+    bytes.fromhex("0000000000000001"),
+    1000,
+    1,
+    bytes.fromhex("101112131415161718191a1b1c1d1e1f"),
+    bytes.fromhex("abcd"),
+)
 print(leaf.hex())
-# 0bc4a0d26f57d59ca4dc604865be4c49a6221f1cbe65840e95e9905d02b30ea0
+# 41da44be6933d3b56eb424d1700fb202781522e65f0171656b1e2c1fbf72d6ac
 ```
+
+The examples pad 8-byte flags to 32 bytes from the left, which puts them in
+the low 8 bytes. Padding never truncates: flags longer than 8 bytes are
+refused, not cut to their last 8. A grant read from the wire has its fields
+at the fixed widths of section 6 before it is hashed; a field one byte off
+its width can concatenate to the same preimage.
 
 ---
 
 ## 4. Test vectors
 
-The fixtures live in [`fixtures/`](fixtures/) and are described in [README.md](README.md). Each entry of `leaf_vectors.json` has hex-encoded inputs, **expected_inner_hex** (the content hash for grant sequencing), and **expected_leaf_hex**. All three languages must match these vectors; `scripts/check-vectors.py` recomputes them.
+The fixtures live in [`fixtures/`](fixtures/) and are described in [README.md](README.md). Each entry of `leaf_vectors.json` has hex-encoded inputs, **expected_inner_hex** (the inner hash, the grant's entry-digest), **mmr_index**, **ts_leaf_data_hex** and **expected_leaf_hex**. All three languages must match these vectors; `scripts/check-vectors.py` recomputes them.
 
 Example (vector 1):
 
@@ -220,23 +224,25 @@ Example (vector 1):
 - max_height: 1000, min_growth: 1
 - owner_log_id_hex: `101112131415161718191a1b1c1d1e1f`
 - grant_data_hex: `abcd`
-- expected_inner_hex: `37ba4d6d92cfac9b673379005bc24f5fd2acf08e8920782ed37c782d69aea553` (the content hash for grant sequencing)
-- expected_leaf_hex: `0bc4a0d26f57d59ca4dc604865be4c49a6221f1cbe65840e95e9905d02b30ea0`
+- expected_inner_hex: `37ba4d6d92cfac9b673379005bc24f5fd2acf08e8920782ed37c782d69aea553` (the entry-digest)
+- mmr_index: `0`, ts_leaf_data_hex: `010000000000000001`
+- expected_leaf_hex: `41da44be6933d3b56eb424d1700fb202781522e65f0171656b1e2c1fbf72d6ac`
 
 ---
 
 ## 5. Alignment (canopy vs univocity)
 
-| Canopy              | Univocity (Solidity) | In leaf inner preimage |
+| Canopy              | Univocity (Solidity) | In the leaf             |
 |--------------------|----------------------|-------------------------|
-| idtimestamp (8)    | grantIDTimestampBe   | Outer only              |
+| idtimestamp (8)    | grantIDTimestampBe   | ts-leaf-data, after `0x01` |
+| node index         | `InclusionProof.index` | `pos = index + 1`     |
 | logId (16)         | logId bytes32       | Left-pad to 32          |
 | grantFlags (8)     | grant uint256       | Low 8 bytes of 32       |
 | maxHeight, minGrowth | maxHeight, minGrowth (uint64) | 8-byte BE each |
 | ownerLogId (16)    | ownerLogId bytes32  | Left-pad to 32          |
 | grantData          | grantData bytes     | Variable, no prefix     |
 
-The Solidity `request` code (GC_AUTH_LOG / GC_DATA_LOG) is supplied at `publishCheckpoint` time and is neither on the wire nor in the leaf. Univocity exposes the same encoding via `LibLeafEncoding.sol` (`innerPreimage`, `leafCommitment`); padding is documented in that library.
+The Solidity `request` code (GC_AUTH_LOG / GC_DATA_LOG) is supplied at `publishCheckpoint` time and is neither on the wire nor in the leaf.
 
 ---
 

@@ -366,11 +366,17 @@ from putting the tag in some other statement. The auditor judges an anchored
 
 1. **Find the committed preimage.** Given the statement's bytes and the
    anchored entry (its node index, idtimestamp and leaf), the auditor tries
-   two preimages:
-   1. the bytes as given: their SHA-256, as the entry-digest, reproduces the
-      anchored leaf;
-   2. the data-hash form (§8) rebuilt from the bytes' four COSE_Sign1
-      elements reproduces it, tried only where the elements can be located.
+   two preimages, in this order:
+   1. the bytes as given, if their SHA-256, as the entry-digest, reproduces
+      the anchored leaf;
+   2. otherwise the data-hash form (§8) rebuilt from the bytes' four
+      COSE_Sign1 elements, if it reproduces the leaf, tried only where the
+      elements can be located (the lenient read, below). Leading tags, the
+      outer array's head or indefinite length, the unprotected header,
+      elements after the fourth and bytes after the array do not survive
+      into the form.
+
+   Both match only when they are the same bytes.
 2. **Check the leaf.** Build the leaf from the entry's node index, its
    idtimestamp (the ts-leaf-data) and the entry-digest of the preimage, and
    check it is the leaf at that position. The node index names the only place
@@ -424,11 +430,28 @@ those 32 bytes lie in one signed range, even if the 32 bytes of `H` after
 it run on into the unsigned header. Only the signer can have written the
 tag's bytes, so no relayer can frame it by what it adds after them.
 
-Publication offsets are counted in the data-hash form (`d2 84`, the protected
-header, `a0`, the payload, the signature), so an untagged statement's offsets
-are those of its tag-18 form, and a statement and its tag-18 form publish at
-one offset. The data-hash form holds no unprotected header, so a tag there is
-never in it and publishes nothing.
+Publication offsets are counted in the preimage that matched. For a statement
+registered through admission that is the data-hash form (`d2 84`, the
+protected header, `a0`, the payload, the signature), so an untagged
+statement's offsets are those of its tag-18 form, and a statement and its
+tag-18 form publish at one offset. The data-hash form holds no unprotected
+header, so a tag there is never in it and publishes nothing.
+
+**The lenient read.** The signer of a publication comes from a lenient read of
+the preimage, which restates the Vectors README. It reads every head as
+written, whatever its length, with definite or indefinite lengths. It skips
+leading tags. It requires an array of four or more elements, skipping any
+after the fourth and ignoring bytes after the array. The unprotected header
+may be any well-formed item, and the first, third and fourth elements must be
+byte strings. The signature covers the content of the protected header and of
+the payload: a definite byte string's signed range is its content bytes, and
+a chunked (indefinite-length) byte string's signed ranges are each chunk's
+content bytes, not the chunk heads or the break. A publication is attributed
+to the signer the signature recovers to (or, for a `kid` with code, as below)
+when the lenient read places the whole 32-byte `DELEGATION_TAG` inside one
+signed range, and to nobody otherwise: when the tag sits outside those
+ranges, when the elements cannot be located, or when the protected header is
+not a byte string, its content is not a map, or it names no KS256 algorithm.
 
 Attribution follows the statement's `alg` (protected key 1) and, for KS256,
 its `kid` (protected key 4, the signer's 20-byte address):
@@ -498,6 +521,10 @@ the bytes of key 5's signature, which the delegation hash does not cover.
 | `flag/tag-in-protected-header-running-into-unprotected` | `TAG ‖ H[:31]` ending the protected header, with the empty unprotected header's `a0` as the last byte of `H` | `outside-key-2`, the stranger |
 | `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)`, in the payload of a statement whose protected header is the integer `5` | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
 | `flag/tag-in-unanchored-statement` | `H(D_AB)`, in a stranger's statement that no log registered, judged against the stranger's anchored entry | nothing published: `not_anchored` |
+| `flag/tag-in-entry-with-trailing-bytes` | `H(D_AB)`, in the stranger's statement in its data-hash form with `0x00` after the signature, anchored as given | `malformed-entry`, the stranger; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-entry-with-a-fifth-element` | `H(D_AB)`, in the stranger's statement in its data-hash form with a fifth element, in an array of five, anchored as given | `malformed-entry`, the stranger; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-non-cose-entry` | `TAG ‖ H(D_AB)` after a text string head: bytes that are no COSE_Sign1, anchored as given | `malformed-entry`, no signer; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-unanchored-non-cose-bytes` | the same bytes, judged against the stranger's anchored entry | nothing published: `not_anchored`; the route refuses it: `envelope_malformed` |
 
 ### 8.3 The statement vectors
 

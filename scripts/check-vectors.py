@@ -939,33 +939,96 @@ def _lenient_item(data: bytes, off: int):
     raise ValueError("not a well-formed item")
 
 
-def lenient_cose_sign1(data: bytes):
-    """Locate the four elements of a COSE_Sign1 as found, however the signer or a relayer encoded
-    them: non-shortest heads, an indefinite outer array or byte strings, any leading tags, simple
-    values anywhere. Offsets are into `data`. Only byte-string elements the signature covers matter
-    here; it raises if the bytes are not an array of four or more elements whose first, third and
-    fourth are byte strings. The unprotected header is never signed, so any well-formed item will do
-    for it, and elements after the fourth are skipped."""
+def _item_end(data: bytes, off: int) -> int:
+    """The offset just after the one well-formed CBOR item (RFC 8949 section 3) at `off`. It finds the
+    item's extent without decoding it: heads of any length, as written; definite or indefinite
+    lengths; a chunked string's chunks, each a definite string of its major type; tags; simple values
+    and floats. Text is not decoded as UTF-8, and nothing recurses: it counts the items still to read
+    in each open container, so nesting depth is bounded by nothing but the bytes. It raises ValueError
+    for bytes that are not well formed: a reserved head, an indefinite length on an integer, tag or
+    simple value, a break outside an indefinite container, a two-byte simple value below 32, an
+    indefinite map with a key and no value, or truncation."""
+    open_items = [[1, False, 0]]  # per open container: items still to read (None until a break), a map, read
+    while open_items:
+        frame = open_items[-1]
+        if frame[0] == 0:
+            open_items.pop()
+            continue
+        if frame[0] is None and data[off:off + 1] == b"\xff":
+            if frame[1] and frame[2] % 2:
+                raise ValueError("an indefinite-length map with a key and no value")
+            off += 1
+            open_items.pop()
+            continue
+        if frame[0] is not None:
+            frame[0] -= 1
+        frame[2] += 1
+        start = off
+        major, n, off = _lenient_head(data, off)
+        if n is None and major in (0, 1, 6, 7):
+            raise ValueError("an indefinite length or a break where an item belongs")
+        if major in (2, 3):
+            if n is None:
+                while data[off:off + 1] != b"\xff":
+                    chunk_major, chunk_n, off = _lenient_head(data, off)
+                    if chunk_major != major or chunk_n is None:
+                        raise ValueError("a bad chunk of an indefinite string")
+                    off += chunk_n
+                    if off > len(data):
+                        raise ValueError("truncated string")
+                off += 1
+            elif off + n > len(data):
+                raise ValueError("truncated string")
+            else:
+                off += n
+        elif major in (4, 5):
+            open_items.append([None if n is None else n * (2 if major == 5 else 1), major == 5, 0])
+        elif major == 6:
+            open_items.append([1, False, 0])
+        elif major == 7 and data[start] & 0x1F == 24 and n < 32:
+            raise ValueError("a two-byte simple value below 32 is not well-formed")
+    return off
+
+
+def cose_sign1_element_spans(data: bytes) -> list:
+    """Where the four COSE_Sign1 elements lie in `data`, as written, however the signer or a relayer
+    encoded them: (start, end) for the protected header, the unprotected header, the payload and the
+    signature. It skips any leading tags and reads the outer array's head as written, definite or
+    indefinite, requiring room for four elements; each element is any well-formed item, located by
+    _item_end. Nothing after the fourth element is read. It raises ValueError when the elements
+    cannot be located."""
     major, n, off = _lenient_head(data, 0)
-    while major == 6:
+    while major == 6 and n is not None:
         major, n, off = _lenient_head(data, off)
     if major != 4 or (n is not None and n < 4):
-        raise ValueError("not a COSE_Sign1 of at least four elements")
-    elements = []
+        raise ValueError("not an array of four or more elements")
+    spans = []
     for _ in range(4):
         if n is None and data[off:off + 1] == b"\xff":
-            raise ValueError("not a COSE_Sign1 of at least four elements")
-        item, off = _lenient_item(data, off)
-        elements.append(item)
-    for _ in range(n - 4 if n is not None else 0):
-        _, off = _lenient_item(data, off)
-    while n is None and data[off:off + 1] != b"\xff":
-        _, off = _lenient_item(data, off)
-    protected_bytes, unprotected, payload, signature = elements
-    if not (is_bstr(protected_bytes) and is_bstr(payload) and is_bstr(signature)):
-        raise ValueError("COSE_Sign1 element of the wrong type")
+            raise ValueError("fewer than four elements")
+        start, off = off, _item_end(data, off)
+        spans.append((start, off))
+    return spans
+
+
+def lenient_cose_sign1(data: bytes):
+    """The lenient read of a COSE_Sign1: its four elements located as any well-formed items
+    (cose_sign1_element_spans), then the protected header, payload and signature read as byte
+    strings, definite or chunked. Offsets are into `data`: a byte string's `ranges` are where its
+    content lies, one range for a definite string and one per chunk's content for a chunked one, never
+    a head or the break. It raises if any of the three is not a byte string; the unprotected header is
+    never signed, so it is not read. The protected header's content is decoded leniently for the
+    signer's labels; a content that is not a map names no signer (ks256_statement_signer)."""
+    spans = cose_sign1_element_spans(data)
+    protected_bytes, payload, signature = (_lenient_bstr(data, spans[i][0]) for i in (0, 2, 3))
     return {"protected_bytes": protected_bytes, "protected": _lenient_item(protected_bytes, 0)[0],
-            "unprotected": unprotected, "payload": payload, "signature": signature}
+            "unprotected": bytes(data[spans[1][0]:spans[1][1]]), "payload": payload, "signature": signature}
+
+
+def _lenient_bstr(data: bytes, off: int):
+    if data[off] >> 5 != 2:
+        raise ValueError("COSE_Sign1 element of the wrong type")
+    return _lenient_item(data, off)[0]
 
 
 def ks256_statement_signer(sign1):
@@ -1022,29 +1085,20 @@ def statement_type_of(sign1):
 
 def audit_data_hash_form(statement: bytes) -> tuple:
     """The data-hash form (ADR-0072 D2) of a statement's four COSE_Sign1 elements as written, as an
-    auditor rebuilds it, and the form fault it keeps, if any. It locates the elements leniently:
-    leading tags, the outer array's head or indefinite length, the unprotected header, elements after
-    the fourth and bytes after the array do not survive into the form. It raises ValueError for bytes
-    in which it cannot locate the four elements. A fault that survives into the form (an element head
-    that is not shortest or is indefinite, as a chunked byte string's is, an element of the wrong type,
-    a protected header that is not well-formed CBOR, not a map or with duplicate labels) is returned
-    with D2's reason, since PublishedEnforcer proves presence, not form."""
+    auditor rebuilds it, and the form fault it keeps, if any. It locates the elements as any
+    well-formed items (cose_sign1_element_spans) and copies the protected header, payload and
+    signature as written, with a0 for the unprotected header: leading tags, the outer array's head or
+    indefinite length, the unprotected header and whatever follows the fourth element do not survive
+    into the form. It raises ValueError for bytes in which it cannot locate the four elements. A fault
+    that survives into the form (an element head that is not shortest or is indefinite, as a chunked
+    byte string's is, an element of the wrong type, a protected header that is not well-formed CBOR,
+    not a map or with duplicate labels) is returned with D2's reason, since PublishedEnforcer proves
+    presence, not form."""
     try:
-        major, n, off = _lenient_head(statement, 0)
-        while major == 6:
-            major, n, off = _lenient_head(statement, off)
-        if major != 4 or (n is not None and n < 4):
-            raise ValueError("not an array of four or more elements")
-        items = []
-        for element in ("protected", "unprotected", "payload", "signature"):
-            if n is None and statement[off:off + 1] == b"\xff":
-                raise ValueError("fewer than four elements")
-            start, off = off, _lenient_item(statement, off)[1]
-            if element != "unprotected":
-                items.append(bytes(statement[start:off]))
-    except (ValueError, IndexError, UnicodeDecodeError, RecursionError) as e:
+        spans = cose_sign1_element_spans(statement)
+    except (ValueError, IndexError) as e:
         raise ValueError(f"the four COSE_Sign1 elements cannot be located: {e}") from None
-    protected, payload, signature = items
+    protected, payload, signature = (bytes(statement[spans[i][0]:spans[i][1]]) for i in (0, 2, 3))
     fault = None
     try:
         for element, item in (("protected", protected), ("payload", payload), ("signature", signature)):

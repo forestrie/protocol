@@ -390,8 +390,8 @@ is that entry-digest, in one of two ways:
    (`0xd2 0x84`, the protected header, `a0`, the payload and the
    signature, each element's bytes as written: ADR-0072 D2) gives
    `leaf_hex` in the same way. Leading tags, the outer array's head or
-   indefinite length, the unprotected header, elements after the fourth
-   and bytes after the array do not survive into the form.
+   indefinite length, the unprotected header and whatever follows the
+   fourth element do not survive into the form.
 
 Whichever matches is the preimage; both match only when they are the same
 bytes. When neither does, the case gives `refused: not_anchored`, the
@@ -411,23 +411,43 @@ the signature, a fifth element, elements that cannot be located, bytes
 that are no COSE_Sign1, or a form fault, flags every publication
 `flag:malformed-entry`: `PublishedEnforcer` proves presence, not form.
 
+**The lenient read.** It locates the four COSE_Sign1 elements in bytes
+however the signer or a relayer encoded them. It skips any leading tags,
+reads the outer array's head as written (any head length, definite or
+indefinite) and requires room for four elements. Each element is any
+well-formed CBOR item (RFC 8949 section 3), of any type, and the read
+finds its extent without decoding it: every head is read as written,
+whatever its length; a length may be definite or indefinite; a chunked
+string's chunks must each be a definite string of its own major type;
+text is not decoded as UTF-8; and nesting has no depth limit, as the read
+counts the items still to read instead of recursing. Nothing after the
+fourth element is read. The elements cannot be located when the bytes
+before the end of the fourth element are not well formed: a reserved head
+(additional information 28 to 30), an indefinite length on an integer,
+tag or simple value, a break outside an indefinite container, a two-byte
+simple value below 32, an indefinite map with a key and no value, or
+truncation. So a nil payload (`f6`) is located, and an unprotected header
+holding text that is not UTF-8, or deep nesting, gives the same verdict as
+one without it. The rebuilt data-hash form copies the protected header,
+payload and signature as written, with `a0` for the unprotected header,
+so an element of the wrong type is a form fault, not a failure to locate.
+
 Each publication gives the offset of `DELEGATION_TAG` in the preimage,
-the hash `H` after it, the verdict and its signer. The signer comes from a
-lenient read of the preimage. It reads every head as written, whatever
-its length, with definite or indefinite lengths; it skips leading tags;
-it requires an array of four or more elements, skipping any after the
-fourth and ignoring bytes after the array; the unprotected header may be
-any well-formed item; and the first, third and fourth elements must be
-byte strings. The signature covers the content of the protected header
-and of the payload: a definite byte string's signed range is its content
-bytes, and a chunked (indefinite-length) byte string's signed ranges are
-each chunk's content bytes, not the chunk heads or the break. A
-publication is attributed to the signer the statement's signature
-recovers to (or, for a kid with code, as below) when the lenient read
-places the whole 32-byte `DELEGATION_TAG` inside one signed range, and to
-nobody (`null`) otherwise: when the tag sits outside those ranges, when
-the elements cannot be located, or when the protected header is not a
-byte string, its content is not a map, or it names no KS256 algorithm. A
+the hash `H` after it, the verdict and its signer. Signed ranges come only
+from byte strings: the signature covers the content of the protected
+header and of the payload, and a definite byte string's signed range is
+its content bytes, while a chunked (indefinite-length) byte string's
+signed ranges are each chunk's content bytes, never a chunk head or the
+break. The signer is read from the lenient read of the preimage, and only
+when its protected header, payload and signature are all byte strings and
+the protected header's content is a map naming the KS256 algorithm: the
+address the signature recovers to over that header and payload (or, for
+a kid with code, as below). A publication is attributed to that signer
+when the whole 32-byte `DELEGATION_TAG` lies inside one signed range, and
+to nobody (`null`) otherwise: when the tag sits outside every signed
+range, when the elements cannot be located, when the payload is nil (the
+signature then covers detached content the entry does not hold), or when
+the protected header is not a byte string holding a map. A
 case may also give `auditor`, what the auditor read from the chain: `kid_has_code`,
 `chain_id` and the ERC-1271 `attestations` it holds (an attestation binds
 `address_hex`, `digest_hex`, `signature_hash_hex`, `magic_hex` and the
@@ -466,6 +486,10 @@ is `accepted`.
 | `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header | nothing published; the route refuses it |
 | `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement's unprotected header, its outer array head not shortest | nothing published, as the tag is only in the unprotected header; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-unanchored-statement` | `H(D_AB)` in a stranger's statement that no log registered, judged against the stranger's anchored entry | nothing published: `not_anchored`; the route accepts it |
+| `flag/tag-in-protected-header-nil-payload` | `H(D_AB)` in the protected header of a stranger's statement with a nil payload, given untagged | `flag:outside-key-2` with no signer, as the signature covers detached content; the route accepts it |
+| `flag/tag-in-another-statement-type-unprotected-invalid-utf8` | `H(D_AB)` in the signed payload of the stranger's statement, its unprotected header holding text that is not UTF-8 | `flag:outside-key-2` attributed to the stranger, as without it; the route accepts it |
+| `flag/tag-in-another-statement-type-unprotected-deeply-nested` | `H(D_AB)` in the signed payload of the stranger's statement, its unprotected header holding 2000 nested arrays | `flag:outside-key-2` attributed to the stranger, as without it; the route accepts it |
+| `flag/tag-in-another-statement-type-payload-as-text` | `H(D_AB)` in the stranger's payload written as a text string that is not UTF-8 | `flag:malformed-entry` with no signer, as a text string is no signed range; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-entry-with-trailing-bytes` | `H(D_AB)` in the stranger's statement's data-hash form with `0x00` after the signature, anchored as given | `flag:malformed-entry` attributed to the stranger; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-entry-with-a-fifth-element` | `H(D_AB)` in the stranger's statement's data-hash form in an array of five, anchored as given | `flag:malformed-entry` attributed to the stranger; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-non-cose-entry` | `H(D_AB)` in bytes that are no COSE_Sign1, anchored as given | `flag:malformed-entry` with no signer; the route refuses it: `envelope_malformed` |

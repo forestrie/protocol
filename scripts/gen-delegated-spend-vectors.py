@@ -601,6 +601,20 @@ def statements_fixture():
          "reason": "Agent B's task is finished"},
         "",
     )
+    # Elements an auditor locates as any well-formed items, finding each one's extent without decoding
+    # text or recursing: a nil payload, which admission accepts, with the tag in the protected header
+    # and the signature over detached content the entry does not hold; an unprotected header holding
+    # text that is not UTF-8, or 2000 nested arrays; and a payload written as a text string.
+    nil_protected = cv.cbor_encode({1: cv.KS256_ALG, 3: "application/octet-stream", 4: stranger.address,
+                                    -70000: cv.DELEGATION_TAG + D_AB.struct_hash})
+    nil_payload = (b"\x84" + cv.cbor_encode(nil_protected) + b"\xa0\xf6" + cv.cbor_encode(stranger.sign(
+        cv.keccak256(cv.cbor_encode(["Signature1", nil_protected, b"", other_payload])), 0)))
+    assert nil_payload[-68:-65] == b"\xf6\x58\x41"
+    other_unprotected_bad_utf8 = other[:unprot_at] + b"\xa1\x3a\x00\x01\x11\x6f\x62\xff\xfe" + other[unprot_at + 1:]
+    other_unprotected_deep = (other[:unprot_at] + b"\xa1\x3a\x00\x01\x11\x6f" + b"\x81" * 2000 + b"\x00"
+                              + other[unprot_at + 1:])
+    other_text_payload = (other[:pay_at - len(pay_head)] + bytes([pay_head[0] + 0x20]) + pay_head[1:]
+                          + other[pay_at:])
     # Preimages a log could anchor as given, which are no strict data-hash form: trailing bytes after the
     # signature, a fifth element, and bytes in which no COSE_Sign1 elements can be located.
     with_trailing_byte = data_hash_form(other) + b"\x00"
@@ -842,6 +856,36 @@ def statements_fixture():
                  "leaf): its data-hash form reproduces another leaf, so it publishes nothing",
          "cose_sign1_hex": unregistered.hex(), "anchored": anchored(other),
          "expect": unpublished("not_anchored", "accepted")},
+        {"name": "flag/tag-in-protected-header-nil-payload", "rule": "1b",
+         "note": "a stranger's statement, given untagged, with TAG ‖ H(D_AB) in its protected header and a nil "
+                 "payload (0xf6), which admission accepts: the auditor locates the nil payload, anchors the "
+                 "rebuilt data-hash form and flags the tag outside-key-2; the signature covers detached content "
+                 "the entry does not hold, so no signer is recovered and the tag is attributed to nobody",
+         "cose_sign1_hex": nil_payload.hex(), "anchored": anchored(nil_payload),
+         "expect": {"publications": [pub(nil_payload, D_AB.struct_hash, "flag:outside-key-2", None)],
+                    "route": "accepted"}},
+        {"name": "flag/tag-in-another-statement-type-unprotected-invalid-utf8", "rule": "1b",
+         "note": "the stranger's statement with {-70000: a text string that is not UTF-8} in its unprotected "
+                 "header: the auditor finds the header's extent without decoding its text, so the verdict is "
+                 "the stranger's statement's",
+         "cose_sign1_hex": other_unprotected_bad_utf8.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                    "route": "accepted"}},
+        {"name": "flag/tag-in-another-statement-type-unprotected-deeply-nested", "rule": "1b",
+         "note": "the stranger's statement with 2000 nested arrays under -70000 in its unprotected header: the "
+                 "auditor finds the header's extent without recursing, so the verdict is the stranger's "
+                 "statement's",
+         "cose_sign1_hex": other_unprotected_deep.hex(), "anchored": anchored(other),
+         "expect": {"publications": [pub(other, D_AB.struct_hash, "flag:outside-key-2", stranger)],
+                    "route": "accepted"}},
+        {"name": "flag/tag-in-another-statement-type-payload-as-text", "rule": "1b",
+         "note": "the stranger's statement with its payload, which holds the tag, written as a text string "
+                 "(0x78 for 0x58) that is not UTF-8: the auditor locates it, and the wrong type survives into "
+                 "the data-hash form, so the tag is flagged malformed-entry; a text string is no signed range, "
+                 "so it is attributed to nobody",
+         "cose_sign1_hex": other_text_payload.hex(), "anchored": anchored(other_text_payload),
+         "expect": {"publications": [pub(other_text_payload, D_AB.struct_hash, "flag:malformed-entry", None)],
+                    "route": "refused:envelope_malformed"}},
         {"name": "flag/tag-in-entry-with-trailing-bytes", "rule": "1b",
          "note": "the stranger's statement in its data-hash form with 0x00 after the signature, anchored as "
                  "given: PublishedEnforcer accepts any prefix ‖ TAG ‖ H ‖ suffix that hashes to the anchored "

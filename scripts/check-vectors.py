@@ -1024,11 +1024,11 @@ def audit_data_hash_form(statement: bytes) -> tuple:
     """The data-hash form (ADR-0072 D2) of a statement's four COSE_Sign1 elements as written, as an
     auditor rebuilds it, and the form fault it keeps, if any. It locates the elements leniently:
     leading tags, the outer array's head or indefinite length, the unprotected header, elements after
-    the fourth and bytes after the array do not survive into the form. It refuses only bytes in which
-    it cannot locate the four elements. A fault that survives into the form (an element head that is
-    not shortest or is indefinite, as a chunked byte string's is, an element of the wrong type, a
-    protected header that is not well-formed CBOR, not a map or with duplicate labels) is returned with
-    D2's reason, for the auditor to flag, since PublishedEnforcer proves presence, not form."""
+    the fourth and bytes after the array do not survive into the form. It raises ValueError for bytes
+    in which it cannot locate the four elements. A fault that survives into the form (an element head
+    that is not shortest or is indefinite, as a chunked byte string's is, an element of the wrong type,
+    a protected header that is not well-formed CBOR, not a map or with duplicate labels) is returned
+    with D2's reason, since PublishedEnforcer proves presence, not form."""
     try:
         major, n, off = _lenient_head(statement, 0)
         while major == 6:
@@ -1043,7 +1043,7 @@ def audit_data_hash_form(statement: bytes) -> tuple:
             if element != "unprotected":
                 items.append(bytes(statement[start:off]))
     except (ValueError, IndexError, UnicodeDecodeError, RecursionError) as e:
-        raise Refused("elements_not_located", str(e)) from None
+        raise ValueError(f"the four COSE_Sign1 elements cannot be located: {e}") from None
     protected, payload, signature = items
     fault = None
     try:
@@ -1060,24 +1060,42 @@ def audit_data_hash_form(statement: bytes) -> tuple:
 
 
 def audit_publications(statement: bytes, anchored: dict, auditor=None) -> dict:
-    """What an auditor finds in an anchored entry, judged exactly as PublishedEnforcer judges one. It
-    rebuilds the statement's data-hash form (audit_data_hash_form), then requires the leaf built from
-    the entry's node index, its idtimestamp and the form's SHA-256 to be the leaf anchored at that
-    position (`anchored`: mmr_index, idtimestamp_hex, leaf_hex). Bytes whose elements it cannot
-    locate, or that reproduce no anchored leaf, publish nothing, and the result gives the reason.
-    Otherwise every TAG ‖ H in the form publishes H, at its offset there, so nothing in the
-    unprotected header publishes. In a form that keeps a form fault, every publication is flagged
-    malformed-entry. Otherwise only TAG ‖ H at key 2 of a delegation statement whose hop hashes to H
-    is well formed, and anything else is flagged. A publication is attributed to the signer when a
-    lenient read of the elements places it inside a signed range, otherwise to nobody. `auditor` is what the auditor read from the chain: kid_has_code, chain_id and the
-    ERC-1271 attestations it holds (none by default, and a kid without code)."""
-    try:
-        hashed, fault = audit_data_hash_form(statement)
-    except Refused as e:
-        return {"refused": e.reason, "publications": []}
+    """What an auditor finds in an anchored entry, judged exactly as PublishedEnforcer judges one, which
+    accepts any prefix ‖ TAG ‖ H ‖ suffix whose SHA-256, as the entry-digest, gives the anchored leaf.
+    `anchored` is the entry: mmr_index, idtimestamp_hex, leaf_hex. The entry's preimage is the bytes as
+    given when they give that leaf, or else the data-hash form rebuilt from their four COSE_Sign1
+    elements (audit_data_hash_form) when the elements can be located and the form gives it; both match
+    only when they are the same bytes. Bytes for which neither does publish nothing: not_anchored, the
+    only refusal. Every TAG ‖ H in the preimage publishes H, at its offset there, so nothing outside the
+    preimage, such as an unprotected header the form replaced, publishes. When the preimage is not a
+    strict data-hash form (trailing bytes, a fifth element, no locatable elements, a form fault), every
+    publication is flagged malformed-entry. Otherwise only TAG ‖ H at key 2 of a delegation statement
+    whose hop hashes to H is well formed, and anything else is flagged. A publication is attributed to
+    the signer when a lenient read of the preimage (lenient_cose_sign1) places the whole tag inside a
+    range the signature covers, otherwise to nobody. `auditor` is what the auditor read from the
+    chain: kid_has_code, chain_id and the ERC-1271 attestations it holds (none by default, and a kid
+    without code)."""
     ts_leaf_data = forestrie_ts_leaf_data(bytes.fromhex(anchored["idtimestamp_hex"]))
-    if leaf_value(anchored["mmr_index"], ts_leaf_data, hashlib.sha256(hashed).digest()).hex() != anchored["leaf_hex"]:
+
+    def anchors(preimage: bytes) -> bool:
+        digest = hashlib.sha256(preimage).digest()
+        return leaf_value(anchored["mmr_index"], ts_leaf_data, digest).hex() == anchored["leaf_hex"]
+
+    def rebuilt(data: bytes):
+        try:
+            return audit_data_hash_form(data)
+        except ValueError:
+            return None, None
+
+    hashed = statement if anchors(statement) else None
+    if hashed is None:
+        form, _ = rebuilt(statement)
+        if form is not None and anchors(form):
+            hashed = form
+    if hashed is None:
         return {"refused": "not_anchored", "publications": []}
+    form, fault = rebuilt(hashed)
+    malformed = form != hashed or fault is not None
     found, i = [], hashed.find(DELEGATION_TAG)
     while i != -1:
         if i + 64 <= len(hashed):
@@ -1103,7 +1121,7 @@ def audit_publications(statement: bytes, anchored: dict, auditor=None) -> dict:
         pass
     out = []
     for off, h in found:
-        if fault:
+        if malformed:
             verdict = "flag:malformed-entry"
         elif off != anchor_offset:
             verdict = "flag:outside-key-2"
@@ -2727,7 +2745,14 @@ SELF_TEST_MUTATIONS = [
                     refused="envelope_not_shortest_form", publications=[])),
     ("erc7710-statements.json", "a refusal reason swapped",
      lambda v: _set(_named(v["audit_cases"], "flag/tag-in-unanchored-statement")["expect"],
-                    refused="elements_not_located")),
+                    refused="envelope_malformed")),
+    ("erc7710-statements.json", "an entry anchored as given judged only by its rebuilt data-hash form",
+     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-entry-with-trailing-bytes")["expect"],
+                    refused="not_anchored", publications=[])),
+    ("erc7710-statements.json", "a tag in bytes with no COSE_Sign1 elements attributed",
+     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-non-cose-entry")["expect"]["publications"][0],
+                    signer_hex=_named(v["audit_cases"], "flag/tag-in-another-statement-type")["expect"]
+                    ["publications"][0]["signer_hex"])),
     ("erc7710-statements.json", "an anchored entry with a form fault refused, as admission refuses it",
      lambda v: _set(_named(v["audit_cases"], "flag/tag-in-statement-with-protected-not-a-map")["expect"],
                     refused="protected_header_invalid", publications=[])),

@@ -373,34 +373,61 @@ decoder accepts although no section 7 kind names it: a spend of kind 5
 (`purpose-kind-5`), because purpose kinds are an open registry (spec section 7). The
 check fails if any of them is refused.
 
-**`audit_cases`.** Each gives statement bytes, the entry they are judged
-against (`anchored`: its node index `mmr_index`, its `idtimestamp_hex` and
-the `leaf_hex` anchored there), and what an auditor finds. The auditor
-judges an anchored entry exactly as the on-chain publication check
-(`PublishedEnforcer`) does. It rebuilds the data-hash form (`0xd2 0x84`,
-the protected header, `a0`, the payload and the signature: ADR-0072 D2)
-from the statement's four COSE_Sign1 elements as written; the outer
-array's head, a tag-18 form, an indefinite outer array, the unprotected
-header and elements after the fourth do not survive into it. It then
-builds the leaf from `mmr_index`, the idtimestamp and the entry-digest,
-and requires it to be `leaf_hex`. Last, it byte-searches the form for
-`DELEGATION_TAG ‖ H`. It refuses only bytes in which it cannot locate the
-four elements (`elements_not_located`) and bytes that reproduce no
-anchored leaf (`not_anchored`); a refused case gives `refused` and
-publishes nothing. An anchored entry whose data-hash form keeps a form
-fault (an element head that is not shortest or is indefinite, as a chunked
-byte string's is, an element of the wrong type, or a protected header that
-is not well-formed CBOR, not a map or with duplicate labels) still
-publishes every `DELEGATION_TAG ‖ H` in it, because `PublishedEnforcer`
-proves presence, not form: each such publication is
-`flag:malformed-entry`. So a tag only in the unprotected header publishes
-nothing, and a statement and its tag-18 form publish at one offset, in
-one entry. Each publication gives the offset of `DELEGATION_TAG` in the
-data-hash form, the hash `H` after it, the verdict and its signer: the
-signer the statement's signature recovers to when a lenient read of the
-elements places the tag inside a range the signature covers (the protected
-header and the payload), otherwise `null`, as it is when the tag sits
-outside those ranges or the protected header names no algorithm or kid. A
+**`audit_cases`.** Each gives bytes, the entry they are judged against
+(`anchored`: its node index `mmr_index`, its `idtimestamp_hex` and the
+`leaf_hex` anchored there), and what an auditor finds. The auditor judges
+an anchored entry exactly as the on-chain publication check
+(`PublishedEnforcer`) does, which accepts any `prefix ‖ DELEGATION_TAG ‖
+H ‖ suffix` whose SHA-256, as the entry-digest, gives the anchored leaf.
+So the auditor first finds the entry's preimage, the bytes whose SHA-256
+is that entry-digest, in one of two ways:
+
+1. **The bytes as given.** The leaf built from `mmr_index`, the
+   idtimestamp (ts-leaf-data `0x01 ‖ idtimestamp`) and the SHA-256 of
+   the bytes is `leaf_hex`.
+2. **The data-hash form rebuilt from them.** Where the four COSE_Sign1
+   elements can be located (the lenient read, below), the data-hash form
+   (`0xd2 0x84`, the protected header, `a0`, the payload and the
+   signature, each element's bytes as written: ADR-0072 D2) gives
+   `leaf_hex` in the same way. Leading tags, the outer array's head or
+   indefinite length, the unprotected header, elements after the fourth
+   and bytes after the array do not survive into the form.
+
+Whichever matches is the preimage; both match only when they are the same
+bytes. When neither does, the case gives `refused: not_anchored`, the
+auditor's only refusal, and publishes nothing. Otherwise every
+`DELEGATION_TAG ‖ H` in the preimage publishes `H`, so a tag in an
+unprotected header the form replaced publishes nothing, and a statement
+and its tag-18 form publish at one offset, in one entry. A preimage that
+is a strict data-hash form (the form rebuilt from it is itself, and it
+keeps no form fault: every element head shortest and definite, the
+protected header, payload and signature byte strings, the payload
+possibly `null`, and the protected header's content well-formed CBOR and
+a map with no duplicate labels) keeps the verdicts below:
+`well-formed` for the tag at key 2 of a delegation statement whose hop
+hashes to `H`, `flag:hash-mismatch` for that tag with another `H`, and
+`flag:outside-key-2` for any other. Any other preimage, with bytes after
+the signature, a fifth element, elements that cannot be located, bytes
+that are no COSE_Sign1, or a form fault, flags every publication
+`flag:malformed-entry`: `PublishedEnforcer` proves presence, not form.
+
+Each publication gives the offset of `DELEGATION_TAG` in the preimage,
+the hash `H` after it, the verdict and its signer. The signer comes from a
+lenient read of the preimage. It reads every head as written, whatever
+its length, with definite or indefinite lengths; it skips leading tags;
+it requires an array of four or more elements, skipping any after the
+fourth and ignoring bytes after the array; the unprotected header may be
+any well-formed item; and the first, third and fourth elements must be
+byte strings. The signature covers the content of the protected header
+and of the payload: a definite byte string's signed range is its content
+bytes, and a chunked (indefinite-length) byte string's signed ranges are
+each chunk's content bytes, not the chunk heads or the break. A
+publication is attributed to the signer the statement's signature
+recovers to (or, for a kid with code, as below) when the lenient read
+places the whole 32-byte `DELEGATION_TAG` inside one signed range, and to
+nobody (`null`) otherwise: when the tag sits outside those ranges, when
+the elements cannot be located, or when the protected header is not a
+byte string, its content is not a map, or it names no KS256 algorithm. A
 case may also give `auditor`, what the auditor read from the chain: `kid_has_code`,
 `chain_id` and the ERC-1271 `attestations` it holds (an attestation binds
 `address_hex`, `digest_hex`, `signature_hash_hex`, `magic_hex` and the
@@ -439,6 +466,10 @@ is `accepted`.
 | `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header | nothing published; the route refuses it |
 | `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement's unprotected header, its outer array head not shortest | nothing published, as the tag is only in the unprotected header; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-unanchored-statement` | `H(D_AB)` in a stranger's statement that no log registered, judged against the stranger's anchored entry | nothing published: `not_anchored`; the route accepts it |
+| `flag/tag-in-entry-with-trailing-bytes` | `H(D_AB)` in the stranger's statement's data-hash form with `0x00` after the signature, anchored as given | `flag:malformed-entry` attributed to the stranger; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-entry-with-a-fifth-element` | `H(D_AB)` in the stranger's statement's data-hash form in an array of five, anchored as given | `flag:malformed-entry` attributed to the stranger; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-non-cose-entry` | `H(D_AB)` in bytes that are no COSE_Sign1, anchored as given | `flag:malformed-entry` with no signer; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-unanchored-non-cose-bytes` | the same bytes, judged against the stranger's anchored entry | nothing published: `not_anchored`; the route refuses it: `envelope_malformed` |
 
 **`map_key_order`** is a map whose labels differ in encoded length (`1`,
 `100`, `-1`), with its bytes in bytewise order and in length-first order.

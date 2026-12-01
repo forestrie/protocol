@@ -601,6 +601,11 @@ def statements_fixture():
          "reason": "Agent B's task is finished"},
         "",
     )
+    # Preimages a log could anchor as given, which are no strict data-hash form: trailing bytes after the
+    # signature, a fifth element, and bytes in which no COSE_Sign1 elements can be located.
+    with_trailing_byte = data_hash_form(other) + b"\x00"
+    with_fifth_element = b"\xd2\x85" + data_hash_form(other)[2:] + b"\x00"
+    non_cose = b"not a COSE_Sign1: " + cv.DELEGATION_TAG + D_AB.struct_hash
     # A stranger's statement quoting the tag that no log registered.
     unregistered = sign_statement(other_protected, other_payload + b", never registered", stranger)
 
@@ -632,16 +637,17 @@ def statements_fixture():
          "cose_sign1_hex": extra_label.hex()},
     ]
 
-    def pub(statement, h, verdict, key, needle=cv.DELEGATION_TAG):
-        """A publication: TAG ‖ h at `needle`'s offset in the data-hash form of `statement`, which is in
-        strict form with an empty unprotected header (for a case the form normalises, the strict
-        statement whose form it is)."""
-        return {"offset": data_hash_form(statement).find(needle), "hash_hex": h.hex(), "verdict": verdict,
+    def pub(statement, h, verdict, key, needle=cv.DELEGATION_TAG, as_given=False):
+        """A publication: TAG ‖ h at `needle`'s offset in the preimage the entry anchored: the data-hash
+        form of `statement`, which is in strict form with an empty unprotected header (for a case the
+        form normalises, the strict statement whose form it is), or, `as_given`, the bytes themselves."""
+        preimage = statement if as_given else data_hash_form(statement)
+        return {"offset": preimage.find(needle), "hash_hex": h.hex(), "verdict": verdict,
                 "signer_hex": key.address.hex() if key else None}
 
     def unpublished(reason, route):
-        """An auditor refuses the bytes: it cannot locate the four COSE_Sign1 elements, or their data-hash
-        form reproduces no anchored leaf. It publishes nothing."""
+        """Neither the bytes as given nor the data-hash form rebuilt from them reproduces the anchored
+        leaf: they publish nothing."""
         return {"refused": reason, "publications": [], "route": route}
 
     # The entry each case is judged against, as PublishedEnforcer judges one: its node index, idtimestamp
@@ -653,9 +659,10 @@ def statements_fixture():
     # New entries take the leaf positions after the statements', so idtimestamps rise with node index.
     free = (i for i in range(max(i for i, _ in positions.values()) + 1, 1 << 16) if cv.index_height(i) == 0)
 
-    def anchored(statement):
-        """The anchored entry of `statement`'s data-hash form (a strict statement, as for pub)."""
-        digest = hashlib.sha256(data_hash_form(statement)).digest()
+    def anchored(statement, as_given=False):
+        """The anchored entry of `statement`'s data-hash form (a strict statement, as for pub), or,
+        `as_given`, of the bytes themselves as the entry's preimage."""
+        digest = hashlib.sha256(statement if as_given else data_hash_form(statement)).digest()
         if digest.hex() not in positions:
             positions[digest.hex()] = (next(free), (AUDIT_IDTIMESTAMP + len(positions)).to_bytes(8, "big"))
         i, idtimestamp = positions[digest.hex()]
@@ -835,6 +842,36 @@ def statements_fixture():
                  "leaf): its data-hash form reproduces another leaf, so it publishes nothing",
          "cose_sign1_hex": unregistered.hex(), "anchored": anchored(other),
          "expect": unpublished("not_anchored", "accepted")},
+        {"name": "flag/tag-in-entry-with-trailing-bytes", "rule": "1b",
+         "note": "the stranger's statement in its data-hash form with 0x00 after the signature, anchored as "
+                 "given: PublishedEnforcer accepts any prefix ‖ TAG ‖ H ‖ suffix that hashes to the anchored "
+                 "entry-digest, so it publishes D_AB; the bytes are not a strict data-hash form, so it is "
+                 "flagged malformed-entry, attributed to the stranger, as a lenient read places the tag in "
+                 "the signed payload",
+         "cose_sign1_hex": with_trailing_byte.hex(), "anchored": anchored(with_trailing_byte, as_given=True),
+         "expect": {"publications": [pub(with_trailing_byte, D_AB.struct_hash, "flag:malformed-entry", stranger,
+                                         as_given=True)],
+                    "route": "refused:envelope_malformed"}},
+        {"name": "flag/tag-in-entry-with-a-fifth-element", "rule": "1b",
+         "note": "the stranger's statement in its data-hash form with a fifth element, 0x00, in an array of "
+                 "five, anchored as given: it publishes D_AB, flagged malformed-entry, attributed to the "
+                 "stranger, as a lenient read skips elements after the fourth",
+         "cose_sign1_hex": with_fifth_element.hex(), "anchored": anchored(with_fifth_element, as_given=True),
+         "expect": {"publications": [pub(with_fifth_element, D_AB.struct_hash, "flag:malformed-entry", stranger,
+                                         as_given=True)],
+                    "route": "refused:envelope_malformed"}},
+        {"name": "flag/tag-in-non-cose-entry", "rule": "1b",
+         "note": "bytes that are no COSE_Sign1 (a text string head, then TAG ‖ H(D_AB)), anchored as given: no "
+                 "elements can be located, yet PublishedEnforcer accepts them, so they publish D_AB, flagged "
+                 "malformed-entry and attributed to nobody",
+         "cose_sign1_hex": non_cose.hex(), "anchored": anchored(non_cose, as_given=True),
+         "expect": {"publications": [pub(non_cose, D_AB.struct_hash, "flag:malformed-entry", None, as_given=True)],
+                    "route": "refused:envelope_malformed"}},
+        {"name": "flag/tag-in-unanchored-non-cose-bytes", "rule": "1b",
+         "note": "the same bytes judged against the stranger's anchored entry: they reproduce another leaf, "
+                 "and no data-hash form can be rebuilt from them, so they publish nothing",
+         "cose_sign1_hex": non_cose.hex(), "anchored": anchored(other),
+         "expect": unpublished("not_anchored", "refused:envelope_malformed")},
     ]
     return {
         "version": 1,
@@ -857,13 +894,14 @@ def statements_fixture():
             "statement_signature": "KS256: 65 bytes r || s || v, v the recovery id 0 or 1 (an auditor also accepts 27 or 28), low s",
             "cose_sign1": "attached payload, empty unprotected header except in the refuse cases; untagged, or a "
                           "single leading tag 18 (0xd2) in the -tag18 vectors; both forms give one data-hash (ADR-0072 D2)",
-            "audit": "an auditor judges an anchored entry, as PublishedEnforcer does: it rebuilds the data-hash form "
-                     "(0xd2 0x84, protected, 0xa0, payload, signature) from the four COSE_Sign1 elements as written; "
-                     "requires the leaf built from anchored.mmr_index, anchored.idtimestamp_hex and the entry-digest "
-                     "to be anchored.leaf_hex; then byte-searches the form for TAG ‖ H. It refuses only bytes whose "
-                     "elements it cannot locate and bytes that reproduce no anchored leaf; a refusal publishes "
-                     "nothing and the case gives refused. A form fault that survives into the data-hash form flags "
-                     "every publication malformed-entry. Each publication's offset is into the data-hash form",
+            "audit": "an auditor judges an anchored entry, as PublishedEnforcer does. The entry's preimage is the "
+                     "bytes as given, when their SHA-256 as the entry-digest gives anchored.leaf_hex at "
+                     "anchored.mmr_index with anchored.idtimestamp_hex, or else the data-hash form (0xd2 0x84, "
+                     "protected, 0xa0, payload, signature) rebuilt from the four COSE_Sign1 elements as written, "
+                     "when they can be located and it gives that leaf; otherwise the case gives refused: "
+                     "not_anchored and publishes nothing. Every TAG ‖ H in the preimage publishes H, at its offset "
+                     "there. A preimage that is not a strict data-hash form flags every publication "
+                     "malformed-entry",
             "test_key": "private_key_d_hex is keccak256 of the label, reduced mod n; a test scalar, never a "
                         "deployed key",
             "account": "address_hex is the low 20 bytes of keccak256 of the label; nobody holds its key",

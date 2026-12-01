@@ -19,7 +19,7 @@
     "delegation_signature": "65 bytes r || s || v, v 27 or 28, low s, over the typed-data digest",
     "statement_signature": "KS256: 65 bytes r || s || v, v the recovery id 0 or 1 (an auditor also accepts 27 or 28), low s",
     "cose_sign1": "attached payload, empty unprotected header except in the refuse cases; untagged, or a single leading tag 18 (0xd2) in the -tag18 vectors; both forms give one data-hash (ADR-0072 D2)",
-    "audit": "an auditor judges an anchored entry, as PublishedEnforcer does: it rebuilds the data-hash form (0xd2 0x84, protected, 0xa0, payload, signature) from the four COSE_Sign1 elements as written; requires the leaf built from anchored.mmr_index, anchored.idtimestamp_hex and the entry-digest to be anchored.leaf_hex; then byte-searches the form for TAG ‖ H. It refuses only bytes whose elements it cannot locate and bytes that reproduce no anchored leaf; a refusal publishes nothing and the case gives refused. A form fault that survives into the data-hash form flags every publication malformed-entry. Each publication's offset is into the data-hash form",
+    "audit": "an auditor judges an anchored entry, as PublishedEnforcer does. The entry's preimage is the bytes as given, when their SHA-256 as the entry-digest gives anchored.leaf_hex at anchored.mmr_index with anchored.idtimestamp_hex, or else the data-hash form (0xd2 0x84, protected, 0xa0, payload, signature) rebuilt from the four COSE_Sign1 elements as written, when they can be located and it gives that leaf; otherwise the case gives refused: not_anchored and publishes nothing. Every TAG ‖ H in the preimage publishes H, at its offset there. A preimage that is not a strict data-hash form flags every publication malformed-entry",
     "test_key": "private_key_d_hex is keccak256 of the label, reduced mod n; a test scalar, never a deployed key",
     "account": "address_hex is the low 20 bytes of keccak256 of the label; nobody holds its key",
     "intent_document": "{\"natural_language_description\":\"Pay registration fees and buy research for the household accounts project\",\"intent_expiry\":\"2027-01-01T00:00:00Z\",\"requires_refundability\":true}"
@@ -1206,6 +1206,88 @@
         "refused": "not_anchored",
         "publications": [],
         "route": "accepted"
+      }
+    },
+    {
+      "name": "flag/tag-in-entry-with-trailing-bytes",
+      "rule": "1b",
+      "note": "the stranger's statement in its data-hash form with 0x00 after the signature, anchored as given: PublishedEnforcer accepts any prefix ‖ TAG ‖ H ‖ suffix that hashes to the anchored entry-digest, so it publishes D_AB; the bytes are not a strict data-hash form, so it is flagged malformed-entry, attributed to the stranger, as a lenient read places the tag in the signed payload",
+      "cose_sign1_hex": "d2845838a3013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841a7e061cea2001fe91d5e8821ef01e4f149ad1e4a4c9afeee2b4f96bb8692bce724b565e5e5120ab79f603fe3b65847d36dd2e01157ca08015384545c5ebe35090000",
+      "anchored": {
+        "mmr_index": 34,
+        "idtimestamp_hex": "019a8f900000000f",
+        "leaf_hex": "a17981c05cfd9238579ec458a5952463e157671e991505983da37d16e33d3e3e"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 103,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          }
+        ],
+        "route": "refused:envelope_malformed"
+      }
+    },
+    {
+      "name": "flag/tag-in-entry-with-a-fifth-element",
+      "rule": "1b",
+      "note": "the stranger's statement in its data-hash form with a fifth element, 0x00, in an array of five, anchored as given: it publishes D_AB, flagged malformed-entry, attributed to the stranger, as a lenient read skips elements after the fourth",
+      "cose_sign1_hex": "d2855838a3013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841a7e061cea2001fe91d5e8821ef01e4f149ad1e4a4c9afeee2b4f96bb8692bce724b565e5e5120ab79f603fe3b65847d36dd2e01157ca08015384545c5ebe35090000",
+      "anchored": {
+        "mmr_index": 35,
+        "idtimestamp_hex": "019a8f9000000010",
+        "leaf_hex": "c74aed3eebc52b7f70b0aa48e328396641890eed2e9df6f5fa9a0fdb4049cfe5"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 103,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          }
+        ],
+        "route": "refused:envelope_malformed"
+      }
+    },
+    {
+      "name": "flag/tag-in-non-cose-entry",
+      "rule": "1b",
+      "note": "bytes that are no COSE_Sign1 (a text string head, then TAG ‖ H(D_AB)), anchored as given: no elements can be located, yet PublishedEnforcer accepts them, so they publish D_AB, flagged malformed-entry and attributed to nobody",
+      "cose_sign1_hex": "6e6f74206120434f53455f5369676e313a20b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+      "anchored": {
+        "mmr_index": 38,
+        "idtimestamp_hex": "019a8f9000000011",
+        "leaf_hex": "834152bfc43d7bd7eff25d242e7ecdbcf3520072f5c44b70713b04a84eee6891"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 18,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": null
+          }
+        ],
+        "route": "refused:envelope_malformed"
+      }
+    },
+    {
+      "name": "flag/tag-in-unanchored-non-cose-bytes",
+      "rule": "1b",
+      "note": "the same bytes judged against the stranger's anchored entry: they reproduce another leaf, and no data-hash form can be rebuilt from them, so they publish nothing",
+      "cose_sign1_hex": "6e6f74206120434f53455f5369676e313a20b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+      "anchored": {
+        "mmr_index": 15,
+        "idtimestamp_hex": "019a8f9000000005",
+        "leaf_hex": "430034fa50c724970aff2293f00fe1b124e773c56270243f74a1c8adf068a365"
+      },
+      "expect": {
+        "refused": "not_anchored",
+        "publications": [],
+        "route": "refused:envelope_malformed"
       }
     }
   ],

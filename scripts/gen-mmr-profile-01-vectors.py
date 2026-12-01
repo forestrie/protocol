@@ -91,6 +91,10 @@ GRANT = {
     "grant_data_hex": "abcd",
 }
 IDTIMESTAMP_BASE = 0x019AD40000000000
+# inclusion_receipts rows whose receipt is a peak receipt (D9), with the peak's node index: each is also
+# verified as the receipt of that peak, and gets the same verdict.
+PEAK_RECEIPT_ROWS = {"accept/statement-at-10-peak-receipt": 10, "reject/interior-peak-receipt-with-ts-leaf-data": 6,
+                     "reject/leaf-peak-receipt-without-ts-leaf-data": 10}
 CONTENT_1 = b"content-1"
 
 
@@ -448,6 +452,15 @@ def fixture():
          "the peak receipt of the leaf at index 10 with its empty path written as the empty map (0xa0), not the "
          "empty array (0x80): the path is an array (D10.3), and a decoder that reads both as an empty list "
          "accepts it"),
+        ("reject/interior-peak-receipt-with-ts-leaf-data", entry_ref(s3),
+         receipt(ph, [proof(6, [], s3_ts)], peak_sigs[6]).hex(), reject("receipt_malformed"),
+         "the peak receipt of interior peak 6 with the ts-leaf-data of the leaf at index 3 copied into its proof: "
+         "ts-leaf-data is present for every Forestrie leaf and absent for an interior node (D10.1), so it is "
+         "malformed whichever way it is verified"),
+        ("reject/leaf-peak-receipt-without-ts-leaf-data", entry_ref(by_index[10]),
+         receipt(ph, [proof(10, [])], peak_sigs[10]).hex(), reject("ts_leaf_data_unsupported"),
+         "the peak receipt of leaf peak 10 with its ts-leaf-data left out: a peak receipt of a leaf peak is held "
+         "to the leaf rule, so the absent ts-leaf-data is unsupported (D1), as for any leaf"),
         ("reject/short-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1][:31]]), reject("receipt_malformed"),
          "a 31-byte path element"),
         ("reject/long-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1] + b"\x00"]),
@@ -697,7 +710,8 @@ def fixture():
             "receipt_hex": checkpoint.hex(),
         },
         "peak_receipts": peak_receipts,
-        "inclusion_receipts": [{"name": n, "entry": e, "receipt_hex": r, "expect": x, "note": note}
+        "inclusion_receipts": [{"name": n, "entry": e, "receipt_hex": r, "expect": x, "note": note,
+                                **({"peak_index": PEAK_RECEIPT_ROWS[n]} if n in PEAK_RECEIPT_ROWS else {})}
                                for n, e, r, x, note in inclusion],
         "inclusion_paths": inclusion_paths,
         "path_bounds": path_bounds,

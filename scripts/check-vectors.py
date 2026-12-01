@@ -2814,6 +2814,15 @@ def check_mmr_profile_01() -> int:
         got = _verdict(lambda: {"peak_hex": verify_inclusion(bytes.fromhex(row["receipt_hex"]), entry_digest_of(row["entry"]), sealer)["peak"].hex()})
         if got != row["expect"]:
             problem("inclusion_receipts", row, f"expect {row['expect']}, got {got}")
+        if "peak_index" in row:
+            # A peak receipt is a complete receipt of inclusion (D9): as the receipt of its peak, it gets the
+            # same verdict. A leaf peak's entry rebuilds the peak from its ts-leaf-data.
+            p = row["peak_index"]
+            leaf_digest = entry_digest_of(row["entry"]) if index_height(p) == 0 else None
+            got = _verdict(lambda: {"peak_hex": nodes[verify_peak_receipt(bytes.fromhex(row["receipt_hex"]), nodes[p],
+                                                                          sealer, leaf_digest)].hex()})
+            if got != row["expect"]:
+                problem("inclusion_receipts", row, f"as the receipt of peak {p}: expect {row['expect']}, got {got}")
 
     for row in v["inclusion_paths"]:
         got = _verdict(lambda: {"path_indices": inclusion_proof_path(row["index"], row["tree_size"] - 1)})

@@ -311,8 +311,9 @@ its owner; the statement holds only its digest.
 ## 8. Publication
 
 **An anchored entry in log `L` whose statement bytes contain
-`DELEGATION_TAG ‖ H` publishes `H` in `L`.** The statement bytes are the
-data-hash form of the statement: tag 18, the protected header, the empty
+`DELEGATION_TAG ‖ H` publishes `H` in `L`.** For a statement registered
+through admission, the statement bytes are the data-hash form of the
+statement (§8.2 states what else the chain honours): tag 18, the protected header, the empty
 unprotected map `a0`, the payload and the signature
 ([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
 §2.1). The entry's leaf is the usual one

@@ -169,6 +169,20 @@ def statements():
     s_empty = sign1(prot_content, b"", SIGNER)
     webauthn = sign1(enc({1: cv.WEBAUTHN_ALG, 4: SIGNER.kid}), b"log entry 1", SIGNER)
     nested = b"\x81" * 2000 + b"\x00"
+
+    def with_label(label: bytes, value: bytes) -> bytes:
+        """The protected header {1: -7, 4: kid} with one more label, written as given."""
+        return b"\xa3" + prot_content[1:] + label + value
+
+    def mixed(levels: int) -> bytes:
+        """`levels` containers or tags nested in one another, in turn an array, a one-pair map {0: ...} and
+        tag 1, the integer 0 innermost: the same depth as that many arrays, as KAT-39's mixed rows count it."""
+        return b"".join((b"\x81", b"\xa1\x00", b"\xc1")[i % 3] for i in range(levels)) + b"\x00"
+
+    s_depth16_mixed = sign1(with_label(b"\x3a\x00\x01\x11\x6f", mixed(16)), b"log entry 1", SIGNER)
+    s_depth16 = sign1(with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 16 + b"\x00"), b"log entry 1", SIGNER)
+    s_text_label = sign1(with_label(b"\x61\x78", b"\x01"), b"log entry 1", SIGNER)
+    s_chunked_label = sign1(with_label(b"\x7f\x62\xc3\xa9\x61\x61\xff", b"\x01"), b"log entry 1", SIGNER)
     rows = [
         ("accept/untagged", s, accept(entry_digest_hex=digest), "the statement as most clients submit it"),
         ("accept/tagged", TAG18 + s, accept(entry_digest_hex=digest),
@@ -221,8 +235,59 @@ def statements():
          reject("protected_header_invalid"), "the protected header is an array"),
         ("reject/protected-duplicate-label", b"\x84" + bstr_raw(prot_content[:1].replace(b"\xa2", b"\xa3") + prot_content[1:] + b"\x01\x26")
          + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"), "label 1 twice"),
+        ("reject/protected-duplicate-label-long-head",
+         b"\x84" + bstr_raw(with_label(b"\x18\x01", enc(cv.WEBAUTHN_ALG))) + b"\xa0" + payload_item + sig_item,
+         reject("protected_header_invalid"),
+         "{01: -7, 04: kid, 18 01: -65800}: label 1 twice, the second time with a one-byte argument. Labels "
+         "compare by value, and head lengths are the signer's, so this is a duplicate; a check that compares "
+         "raw key bytes misses it and leaves alg ambiguous between -7 and -65800"),
         ("reject/protected-trailing-bytes", b"\x84" + bstr_raw(prot_content + b"\x00") + b"\xa0" + payload_item + sig_item,
          reject("protected_header_invalid"), "a byte after the protected map, inside its byte string"),
+        ("reject/protected-invalid-utf8", b"\x84" + bstr_raw(with_label(b"\x3a\x00\x01\x11\x6f", b"\x62\xff\xfe")) + b"\xa0"
+         + payload_item + sig_item, reject("protected_header_invalid"),
+         "a value of an unread label that is a text string not valid UTF-8: a protected header is valid CBOR"),
+        ("accept/protected-nesting-16", s_depth16,
+         accept(entry_digest_hex=hashlib.sha256(TAG18 + s_depth16).hexdigest()),
+         "a value of an unread label that is 16 arrays nested in one another, the integer 0 innermost: the label's "
+         "value is depth 0, so the 0 is at depth 16, the limit, as KAT-39's skip/depth-16-arrays counts it"),
+        ("reject/protected-nesting-17", b"\x84" + bstr_raw(with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 17 + b"\x00"))
+         + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"),
+         "the same with 17 arrays, the 0 at depth 17, one past the limit"),
+        ("accept/protected-nesting-16-mixed", s_depth16_mixed,
+         accept(entry_digest_hex=hashlib.sha256(TAG18 + s_depth16_mixed).hexdigest()),
+         "a value of an unread label that is 16 arrays, maps and tags in turn, nested in one another, the 0 at "
+         "depth 16: a map or a tag counts as a level as an array does"),
+        ("reject/protected-nesting-17-mixed", b"\x84" + bstr_raw(with_label(b"\x3a\x00\x01\x11\x6f", mixed(17)))
+         + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"),
+         "the same with 17 levels, the 0 at depth 17"),
+        ("accept/protected-text-label", s_text_label,
+         accept(entry_digest_hex=hashlib.sha256(TAG18 + s_text_label).hexdigest()),
+         "a label that is the text string \"x\", with the integer 1 as its value: labels are integers or text "
+         "strings, so a valid text label is admitted"),
+        ("accept/protected-chunked-text-label", s_chunked_label,
+         accept(entry_digest_hex=hashlib.sha256(TAG18 + s_chunked_label).hexdigest()),
+         "a label that is an indefinite-length text string of two chunks, c3 a9 and a, each valid UTF-8 on its "
+         "own: admitted, so refusing every text label or every chunked string fails here"),
+        ("reject/protected-text-label-invalid-utf8", b"\x84" + bstr_raw(with_label(b"\x62\xff\xfe", b"\x01")) + b"\xa0"
+         + payload_item + sig_item, reject("protected_header_invalid"),
+         "a label that is a text string not valid UTF-8: the check holds for a label, not only for a value"),
+        ("reject/protected-simple-label", b"\x84" + bstr_raw(with_label(b"\xf5", b"\x01")) + b"\xa0" + payload_item + sig_item,
+         reject("protected_header_invalid"),
+         "the label true (f5): labels are integers or text strings, so a simple value is refused as a label, "
+         "not as a duplicate of another simple value"),
+        ("reject/protected-float-label", b"\x84" + bstr_raw(with_label(b"\xf9\x3e\x00", b"\x01")) + b"\xa0" + payload_item
+         + sig_item, reject("protected_header_invalid"), "the label 1.5 (f9 3e00): a float is not a label"),
+        ("reject/protected-bstr-label", b"\x84" + bstr_raw(with_label(b"\x41\x00", b"\x01")) + b"\xa0" + payload_item
+         + sig_item, reject("protected_header_invalid"),
+         "the label h'00', a byte string: labels are integers or text strings, so a byte string is not a label"),
+        ("reject/protected-tag-label", b"\x84" + bstr_raw(with_label(b"\xc1\x05", b"\x01")) + b"\xa0" + payload_item
+         + sig_item, reject("protected_header_invalid"),
+         "the label 1(5), the integer 5 under tag 1: a tagged item is not a label, and the tag is not stripped"),
+        ("reject/protected-chunked-text-split-code-point",
+         b"\x84" + bstr_raw(with_label(b"\x7f\x61\xc3\x61\xa9\xff", b"\x01")) + b"\xa0" + payload_item + sig_item,
+         reject("protected_header_invalid"),
+         "a label that is an indefinite-length text string of two chunks, c3 and a9, which join to a valid "
+         "code point (U+00E9) that neither chunk holds: each chunk is a text string and is checked on its own"),
         ("reject/webauthn-alg", webauthn, reject("webauthn_entry_unsupported"),
          "an entry whose own alg is -65800: its signer could not be verified from committed bytes (D4)"),
     ]
@@ -385,6 +450,13 @@ def fixture():
          "accepts it"),
         ("reject/short-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1][:31]]), reject("receipt_malformed"),
          "a 31-byte path element"),
+        ("reject/long-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1] + b"\x00"]),
+         reject("receipt_malformed"),
+         "a 33-byte path element: a node is hashed with its sibling unframed, BE8(pos) ‖ left ‖ right, so a "
+         "33-byte sibling beside a 31-byte value could re-split an honest parent's preimage; a path element is "
+         "exactly 32 bytes, so a verifier that refuses only short elements is not enough"),
+        ("reject/empty-path-element", entry_ref(s3), mint(3, path=[path3[0], b""]), reject("receipt_malformed"),
+         "a 0-byte path element"),
         ("reject/high-s", entry_ref(s3), mint(3, sig=high_s(peak_sigs[6])), reject("signature_malleable"),
          "the receipt for index 3 with its signature's high-s twin (r, n - s): it verifies as ECDSA, and a "
          "verifier must refuse it (checkpoint-receipt-format.md: s <= n/2)"),
@@ -515,6 +587,12 @@ def fixture():
          "entry-digest is the inner hash (D3)"),
         ("reject/grant-two-receipts", "grant", grant_artifact([grant_receipt, foreign]), reject("receipt_count"),
          "a Forestrie-Grant carrying a second receipt: a Forestrie-Grant carries exactly one (D5, ADR-0073)"),
+        ("reject/grant-receipt-high-s", "grant",
+         grant_artifact([bytes.fromhex(mint(0, sig=high_s(peak_sigs[peak_of(0)])))]),
+         reject("signature_malleable"),
+         "a Forestrie-Grant whose one receipt carries its signature's high-s twin: the count is one, so it "
+         "passes, and the receipt's own reason is reported. Unlike the owner's signature, a receipt's is held "
+         "to low-s (ADR-0045, amendment of 2026-11-10)"),
         ("reject/grant-fields-substituted", "grant", grant_artifact([grant_receipt], grant=substituted),
          reject("grant_payload_mismatch"),
          "the -65538 fields changed (max_height 1001), the payload, owner signature and receipt as they were: the "
@@ -568,10 +646,13 @@ def fixture():
          reject("grant_payload_mismatch"),
          "a payload that is not the inner hash of the -65538 fields, validly signed by the owner: a verifier "
          "that recomputes the digest from the fields and never compares the payload would accept it"),
-        ("reject/grant-owner-signature-high-s", "grant",
-         grant_artifact([grant_receipt], owner_sig=high_s(grant_sig)), reject("signature_malleable"),
-         "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: refused as "
-         "signature_malleable"),
+        ("accept/grant-owner-signature-high-s", "grant",
+         grant_artifact([grant_receipt], owner_sig=high_s(grant_sig)),
+         accept(receipt_index=0, entry_digest_hex=by_index[0]["entry_digest_hex"]),
+         "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: accepted, as a "
+         "grant's leaf binds its fields (the inner hash), not the owner's signature, so the twin changes neither "
+         "the leaf nor any receipt count; the low-s rule is the receipts' (ADR-0045, amendment of "
+         "2026-11-10; checkpoints-and-receipts.md section 4)"),
         ("reject/grant-owner-signature", "grant",
          grant_artifact([grant_receipt], owner_sig=OWNER.sign(cv.sig_structure(grant_protected, wrong_payload))),
          reject("signature_invalid"),

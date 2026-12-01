@@ -21,7 +21,7 @@ receipts go on verifying ([Golden grant receipt](#golden-grant-receipt)).
 | Golden grant receipt | `golden/grant-genesis.cbor`, `golden/grant-receipt.cbor`, `golden/manifest.json` | a complete offline verification from a forest genesis document to a sealed grant |
 | Burial bundle | `golden/burial/sth-000{0,1,2,3}.cbor`, `golden/burial/burial-receipt.cbor`, `golden/burial/manifest.json` | a retained checkpoint chain and a receipt whose peak the log has since buried |
 | Delegate-key voucher | `fixtures/delegate-key-voucher.json` | the registrar voucher's claims map, including claim 4 (`notAfter`), and its expiry rule |
-| KS256 low-s | `fixtures/ks256-low-s.json` | the `s` bound applied by every verifier that recovers a KS256 signer |
+| KS256 low-s | `fixtures/ks256-low-s.json` | the `s` bound applied to a receipt's KS256 signature that a verifier recovers (a grant owner's signature is not held to it) |
 | Payment nonce | `fixtures/payment-nonce.json` | the nonce that ties a payment to the grant, onboarding or credit purchase it pays for, and the preimages no request derives |
 | Delegated-payment binding | `fixtures/erc7710-leaf-salt-v1.json` | which delegation in a receipt binds a payment, the `Transfer` it pairs with, and the request it pays |
 | Delegated-spend statements | `fixtures/erc7710-statements.json` | the ERC-7710 delegation hash a statement carries, the delegation statement's bytes, the leaf the on-chain publication check rebuilds, and the auditor's verdict on every tagged hash |
@@ -138,16 +138,16 @@ error type.
 | `ts_leaf_data_unsupported` | `ts_leaf_data`, `inclusion_receipts` | ts-leaf-data other than `0x01` and 8 bytes, absent included (D1) |
 | `envelope_not_shortest_form` | `statements` | an indefinite length or a head longer than it needs in the outer COSE_Sign1, such as the array head `98 04` (D2) |
 | `envelope_malformed` | `statements`, `transparent_statements` | any other fault of the outer structure: not four elements, an element of the wrong type, a tag other than 18, trailing or missing bytes (D2); for a transparent statement, also an unprotected header the verifier cannot read for 394, such as one holding text that is not UTF-8 |
-| `protected_header_invalid` | `statements` | a protected header that is not well-formed CBOR, not a map, or has a duplicate label (D2) |
+| `protected_header_invalid` | `statements` | a protected header that is not valid CBOR (D2): it must be a map whose labels are integers or text strings (a simple value such as `true`, a float, a byte string or a tag is not a label), every text string in it valid UTF-8, nothing nested deeper than 16 (a label's value is depth 0, and each item a container or tag holds is one deeper, as ADR-0072 D6 and KAT-39's depth rows count it), and no label twice; head lengths and key order inside it are the signer's |
 | `webauthn_entry_unsupported` | `statements` | an entry whose own `alg` is `-65800` (D4) |
 | `path_too_long` | `inclusion_receipts`, `path_bounds` | `index_height(index) + len(path) > 62` (D10.4) |
 | `incomplete_tree_size` | `inclusion_paths` | the tree size is not a complete MMR size (D10.6) |
 | `vds_unsupported` | `inclusion_receipts` | `vds` absent, or not 3 (D7) |
 | `receipt_malformed` | `inclusion_receipts` | an attached payload, or one that is not nil (D10.2), more than one inclusion proof (D10.3), the -00 `{1, 2}` map form (D10.1), a path that is not an array, as the empty map `a0` written for an empty path is not, or a path element that is not 32 bytes |
 | `signature_invalid` | `inclusion_receipts`, `transparent_statements` | the signature does not verify over the peak the proof and the entry imply, as with tampered ts-leaf-data or another entry; or a Forestrie-Grant's owner signature does not verify over its payload |
-| `signature_malleable` | `inclusion_receipts`, `transparent_statements` | a receipt, or a Forestrie-Grant's owner signature, carrying the high-s twin (`s` > n/2) of an ES256 signature: it verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify ([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)); for the owner signature the rule is the specification's low-s rule for every ES256 signature ([log-authority-and-grants.md](../spec/log-authority-and-grants.md) §2.3) |
+| `signature_malleable` | `inclusion_receipts`, `transparent_statements` | a receipt carrying the high-s twin (`s` > n/2) of its ES256 signature: it verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify ([ADR-0045](../adr/adr-0045-receipt-verify-offline-contract.md#amendment--2026-11-10-low-s-on-ks256), amendment of 2026-11-10; [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md#4-the-inclusion-receipt) §4, layer A: the paragraph that requires a receipt's ES256 signature to be low-s). A Forestrie-Grant's owner signature has no low-s rule: the grant's leaf binds its fields, not that signature, so its twin is accepted (`accept/grant-owner-signature-high-s`) |
 | `receipt_count` | `transparent_statements` | a Forestrie-Grant that does not carry exactly one receipt; any other transparent statement on which no receipt, or more than one, verifies under the trust root ([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)) |
-| `grant_payload_mismatch` | `transparent_statements` | a Forestrie-Grant whose `-65538` fields do not hash to its signed payload, or are absent, not a byte string (an array of integers is not one) or not deterministic CBOR, or are not at their fixed widths (keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned integers: [grant-and-leaf-format.md](grant-and-leaf-format.md) section 6); the fields sit in the unsigned header and carry log authority, so a verifier checks their widths and recomputes the inner hash from them (D3), as a field one byte off its width can still concatenate to the signed preimage |
+| `grant_payload_mismatch` | `transparent_statements` | a Forestrie-Grant whose `-65538` fields do not hash to its signed payload, or are absent, not a byte string (an array of integers is not one) or not deterministic CBOR, or are not at their fixed widths (keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned integers: [grant-and-leaf-format.md](grant-and-leaf-format.md) section 6); the fields sit in the unsigned header and carry log authority, so a verifier recomputes the inner hash from them (D3), and checks their widths first because a field one byte off its width can still concatenate to the signed preimage (`reject/grant-owner-log-id-31-bytes`, `reject/grant-flags-9-bytes`, `reject/grant-flags-7-bytes`) |
 
 Under D2, an untagged statement and its tagged form give one entry-digest,
 and so do statements that differ only in their unprotected header, which
@@ -279,7 +279,7 @@ arbor `services/custodian/src/testdata/`, each pinned by this file's SHA-256.
 A KS256 signature is checked by recovering its signer, and recovery alone
 accepts both `s` and `n − s`: from any signature, anyone can make a second
 one that recovers the same address. [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md)
-therefore requires a recovered KS256 signature to be low-s, `s ≤ n/2` with
+therefore requires a recovered KS256 signature of a receipt to be low-s, `s ≤ n/2` with
 `n` the secp256k1 group order, as it requires of ES256. `n` is odd, so the
 largest `s` accepted is `(n − 1)/2`, the bound the cases below use.
 
@@ -402,8 +402,8 @@ and its tag-18 form publish at one offset, in one entry. A preimage that
 is a strict data-hash form (the form rebuilt from it is itself, and it
 keeps no form fault: every element head shortest and definite, the
 protected header, payload and signature byte strings, the payload
-possibly `null`, and the protected header's content well-formed CBOR and
-a map with no duplicate labels) keeps the verdicts below:
+possibly `null`, and the protected header's content valid CBOR as
+`protected_header_invalid` above defines it) keeps the verdicts below:
 `well-formed` for the tag at key 2 of a delegation statement whose hop
 hashes to `H`, `flag:hash-mismatch` for that tag with another `H`, and
 `flag:outside-key-2` for any other. Any other preimage, with bytes after
@@ -447,7 +447,17 @@ when the whole 32-byte `DELEGATION_TAG` lies inside one signed range, and
 to nobody (`null`) otherwise: when the tag sits outside every signed
 range, when the elements cannot be located, when the payload is nil (the
 signature then covers detached content the entry does not hold), or when
-the protected header is not a byte string holding a map. A
+the protected header is not a byte string holding a map. The signer read is
+decode-free like the lenient read: it walks the map's entries by extent and
+decodes only the values of labels 1, 3 and 4 (`kid` only for a `kid`
+with code), and a value that does not decode is left out, so text, labels
+or nesting elsewhere in the header do not unattribute a statement. `alg`
+and `kid` are the keys of major type 0 whose argument, at any head length,
+is 1 or 4 (`18 01` is `alg`), and a tagged key (`c1 01`) is neither. The
+value of `alg` or `kid` decodes only as an untagged item of its type, so a
+tagged value is left out. A repeated `alg` or `kid`, or an entry whose
+extent cannot be found (even after `alg` and `kid`), leaves the statement
+unattributed. A
 case may also give `auditor`, what the auditor read from the chain: `kid_has_code`,
 `chain_id` and the ERC-1271 `attestations` it holds (an attestation binds
 `address_hex`, `digest_hex`, `signature_hash_hex`, `magic_hex` and the
@@ -494,6 +504,25 @@ is `accepted`.
 | `flag/tag-in-entry-with-a-fifth-element` | `H(D_AB)` in the stranger's statement's data-hash form in an array of five, anchored as given | `flag:malformed-entry` attributed to the stranger; the route refuses it: `envelope_malformed` |
 | `flag/tag-after-the-signature` | `H(D_AB)` in the signed payload of the stranger's statement's data-hash form, and `H(D_HA)` after its signature, anchored as given | both `flag:malformed-entry`; `H(D_AB)` attributed to the stranger, `H(D_HA)` to nobody, as no signed range holds it though the signer is known; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-unprotected-header-anchored-as-given` | `H(D_AB)` in the unprotected header of `refuse/spend-with-tag`'s bytes, anchored as given | `flag:malformed-entry` with no signer, as no signed range holds it; the route refuses it: `tag-present` |
+| `flag/tag-in-statement-with-protected-invalid-utf8` | `H(D_AB)` in the stranger's payload, its protected header holding text that is not UTF-8 | `flag:malformed-entry` attributed to the stranger, as the signer read does not decode that text; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-kid-invalid-utf8` | `H(D_AB)` in the stranger's payload, its protected `kid` a text string that is not UTF-8, with no code | `flag:malformed-entry` attributed to the stranger, as the signer read needs `kid` only for a kid with code; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-simple-label` | `H(D_AB)` in the stranger's payload, its protected header holding the label `true` | `flag:malformed-entry` attributed to the stranger, as a simple value is no label; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-nesting-17` | `H(D_AB)` in the stranger's payload, its protected header nesting an item at depth 17 | `flag:malformed-entry` attributed to the stranger; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-deeply-nested` | `H(D_AB)` in the stranger's payload, its protected header nesting 2000 arrays deep, past any decoder's depth limit | `flag:malformed-entry` attributed to the stranger, as the signer read does not recurse; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-alg` | `H(D_AB)` in the stranger's payload, its protected header holding `alg` twice, `-7` then KS256 | `flag:malformed-entry` with no signer, as a repeated `alg` is not read as either value; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-alg-ks256-first` | `H(D_AB)` in the stranger's payload, its protected header holding `alg` twice, KS256 then `-7` | `flag:malformed-entry` with no signer, as a repeated `alg` is not read as either value, first or last; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-alg-same` | `H(D_AB)` in the stranger's payload, its protected header holding `alg` twice, KS256 both times | `flag:malformed-entry` with no signer, as a repeated `alg` is refused though its values agree; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-kid` | `H(D_AB)` in the stranger's payload, its protected header holding `kid` twice, the stranger's address both times | `flag:malformed-entry` with no signer, as a repeated `kid` is not read as one address; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-tagged-alg-value` | `H(D_AB)` in the stranger's payload, its protected `alg` written `c1 <KS256>` | `flag:outside-key-2` with no signer, as the value of `alg` reads only as an untagged integer; the route accepts it |
+| `flag/tag-in-contract-signed-statement-tagged-kid` | the same, its protected `kid` written `c1 54 <address>`, the `auditor` holding an attestation that binds that contract | `flag:outside-key-2` with no signer, as the value of `kid` reads only as an untagged byte string; the route accepts it |
+| `flag/tag-in-statement-with-protected-alg-webauthn-under-tag-1` | `H(D_AB)` in the stranger's payload, its protected `alg` written `c1 <-65800>` | `flag:outside-key-2` with no signer; the route accepts it, as a tagged `alg` is not `-65800` |
+| `flag/tag-in-statement-with-protected-alg-webauthn-under-tag-3` | the same under tag 3 (`c3 <-65800>`) | `flag:outside-key-2` with no signer; the route accepts it |
+| `flag/tag-in-statement-with-protected-tagged-alg-key` | `H(D_AB)` in the stranger's payload, its protected header holding `alg` KS256, then a second `alg` `-7` under the tagged key `c1 01` | `flag:malformed-entry` attributed to the stranger, as a tagged key is neither `alg` nor `kid`, so `alg` is not repeated; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-alg-long-head` | `H(D_AB)` in the stranger's payload, its protected header holding `alg` KS256 twice, the second under the key written `18 01` | `flag:malformed-entry` with no signer, as a key counts by its argument at any head length, so `alg` is repeated; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-content-type-invalid-utf8` | `H(D_AB)` in the stranger's payload, its protected content type a text string that is not UTF-8 | `flag:malformed-entry` attributed to the stranger, as a content type that does not decode is left out and does not unattribute the signer; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-entry-cut-short` | `H(D_AB)` in the stranger's payload, its protected header ending in a label with no value, after `alg` and `kid` | `flag:malformed-entry` with no signer, as the read does not stop at `kid`; the route refuses it: `protected_header_invalid` |
+| `flag/delegation-anchored-as-given-untagged` | `H(D_AB)` at key 2 of `delegation/D_AB`'s bare bytes, without tag 18, anchored as given | `flag:malformed-entry` attributed to agent A, as a strict data-hash form begins `0xd2 0x84`; the route accepts it |
+| `flag/delegation-anchored-as-given-tag18-long` | the same bytes led by tag 18 as `0xd8 0x12`, anchored as given | `flag:malformed-entry` attributed to agent A; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-non-cose-entry` | `H(D_AB)` in bytes that are no COSE_Sign1, anchored as given | `flag:malformed-entry` with no signer; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-unanchored-non-cose-bytes` | the same bytes, judged against the stranger's anchored entry | nothing published: `not_anchored`; the route refuses it: `envelope_malformed` |
 

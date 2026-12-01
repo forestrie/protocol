@@ -339,11 +339,13 @@ of these stable reasons:
 |---|---|
 | `envelope_not_shortest_form` | The outer COSE_Sign1 uses any indefinite length or non-shortest head, for example the array head `98 04` in place of `84` |
 | `envelope_malformed` | Anything else is wrong with the outer structure: not exactly four elements, wrong element types, a tag other than 18, or trailing bytes |
-| `protected_header_invalid` | The protected header is not well-formed CBOR, is not a map, or has duplicate labels |
+| `protected_header_invalid` | The protected header is not valid CBOR ([ADR-0074](../adr/adr-0074-strict-statement-protected-headers-and-the-scope-of-low-s.md) D1): it is not a map, has a label that is not an integer or a text string (a simple value such as `true`, a float, a byte string or a tag is not a label), holds text that is not valid UTF-8, nests an item deeper than 16 (a label's value is depth 0, and each item a container or tag holds is one deeper, as [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D6 counts it), or has a label twice. Head lengths and key order inside it stay the signer's, and the unprotected header is not decoded at all. "Valid" means this list and no more, not every condition of RFC 8949 section 5: a map nested under an unread label may repeat a key, a tag's content is not checked against its number, and a label may be any integer its head holds, beyond int64 included (a receipt's protected header is held to D6, which is stricter) |
 | `webauthn_entry_unsupported` | The entry's own `alg` is `-65800` (§5.5, below) |
 
 **No entry is signed with the WebAuthn algorithm.** Admission refuses an
-entry whose own `alg` is `-65800`. The assertion signs over the protected
+entry whose own `alg` is `-65800`. The value of `alg` is read only as an
+untagged integer, so an `alg` written under a tag (`c1 <-65800>`, `c3 <-65800>`)
+is not `-65800` and is not refused here. The assertion signs over the protected
 header, so its envelope can only ride in the unprotected header, which is
 committed by nothing (§2.1), and the entry's signer could not be verified
 from committed bytes. The WebAuthn algorithm stays for endorsements (inside

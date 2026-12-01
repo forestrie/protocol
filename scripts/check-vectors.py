@@ -1017,12 +1017,49 @@ def lenient_cose_sign1(data: bytes):
     strings, definite or chunked. Offsets are into `data`: a byte string's `ranges` are where its
     content lies, one range for a definite string and one per chunk's content for a chunked one, never
     a head or the break. It raises if any of the three is not a byte string; the unprotected header is
-    never signed, so it is not read. The protected header's content is decoded leniently for the
-    signer's labels; a content that is not a map names no signer (ks256_statement_signer)."""
+    never signed, so it is not read. The protected header's content is read decode-free for the
+    signer's labels (_signer_labels); a content that is not a map names no signer (ks256_statement_signer)."""
     spans = cose_sign1_element_spans(data)
     protected_bytes, payload, signature = (_lenient_bstr(data, spans[i][0]) for i in (0, 2, 3))
-    return {"protected_bytes": protected_bytes, "protected": _lenient_item(protected_bytes, 0)[0],
+    return {"protected_bytes": protected_bytes, "protected": _signer_labels(protected_bytes),
             "unprotected": bytes(data[spans[1][0]:spans[1][1]]), "payload": payload, "signature": signature}
+
+
+def _signer_labels(content: bytes):
+    """The protected header's labels the signer and statement-type reads use, read decode-free (spec
+    section 8.2): the map's entries are walked by extent (_item_end), and only the values of labels 1, 3
+    and 4 (alg, content type, and kid only for a kid with code) are decoded, so text, labels or nesting anywhere else in the header, however deep, cannot stop
+    the read. Returns None for content that is not a map; a value that does not decode is left out.
+    It raises ValueError when alg or kid is repeated, or when an entry's extent cannot be found, so
+    the statement is attributed to nobody (section 8.2)."""
+    major, n, off = _lenient_head(content, 0)
+    if major != 5:
+        return None
+    labels, seen, read = {}, set(), 0
+    while (n is None and content[off:off + 1] != b"\xff") or (n is not None and read < n):
+        key_at, off = off, _item_end(content, off)
+        value_at, off = off, _item_end(content, off)
+        read += 1
+        if content[key_at] >> 5 != 0:
+            continue
+        label = _lenient_item(content, key_at)[0]
+        if label in (1, 4) and label in seen:
+            raise ValueError(f"protected header label {label} is repeated")
+        seen.add(label)
+        if label in (1, 3, 4):
+            try:
+                labels[label] = _alg_kid_item(content, value_at) if label != 3 else _lenient_item(content, value_at)[0]
+            except (ValueError, IndexError, UnicodeDecodeError, RecursionError):
+                pass
+    return labels
+
+
+def _alg_kid_item(content: bytes, off: int):
+    """The value of alg or kid: an untagged item of its CDDL type (spec section 8.2), so a tagged value
+    does not decode and is left out. Other labels' values may be tagged."""
+    if content[off] >> 5 == 6:
+        raise ValueError("a tagged alg or kid")
+    return _lenient_item(content, off)[0]
 
 
 def _lenient_bstr(data: bytes, off: int):
@@ -1035,7 +1072,7 @@ def ks256_statement_signer(sign1):
     """The address a KS256 statement signature recovers to, or None (an alg other than KS256, a
     signature that is not 65 bytes, a v that is none of 0, 1, 27, 28, or no recovery). v is 27 or 28,
     as canopy and univocity accept, or the bare recovery id 0 or 1. A high s still proves the key
-    signed (the verifier refuses it, the key still made it), so it is normalised before recovery."""
+    signed, so it is normalised before recovery."""
     if not isinstance(sign1["protected"], dict):
         raise ValueError("protected header is not a map")
     if sign1["protected"].get(1) != KS256_ALG or len(sign1["signature"]) != 65:
@@ -1091,8 +1128,8 @@ def audit_data_hash_form(statement: bytes) -> tuple:
     indefinite length, the unprotected header and whatever follows the fourth element do not survive
     into the form. It raises ValueError for bytes in which it cannot locate the four elements. A fault
     that survives into the form (an element head that is not shortest or is indefinite, as a chunked
-    byte string's is, an element of the wrong type, a protected header that is not well-formed CBOR,
-    not a map or with duplicate labels) is returned with D2's reason, since PublishedEnforcer proves
+    byte string's is, an element of the wrong type, a protected header that is not valid CBOR (ADR-0074 D1), as
+    _submitted_protected defines it) is returned with D2's reason, since PublishedEnforcer proves
     presence, not form."""
     try:
         spans = cose_sign1_element_spans(statement)
@@ -1521,6 +1558,32 @@ def check_delegated_spend_statements() -> int:
     }:
         print(f"{name}: audit cases must cover a well-formed publication and both flags")
         bad += 1
+    return bad
+
+
+def check_auditor_tables() -> int:
+    """The auditor tables in spec/delegated-spend-statements.md section 8.2 and vectors/README.md say, per
+    vector, whether a signer is named; each row that names a vector with publications must agree with the
+    fixture on that: "no signer" (or "nobody") exactly when the publication's signer_hex is null."""
+    name = "erc7710-statements.json"
+    cases = {c["name"]: c for c in load(name)["audit_cases"]}
+    bad = 0
+    for doc in ("spec/delegated-spend-statements.md", "vectors/README.md"):
+        with open(os.path.join(ROOT, doc), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        for line in lines:
+            row = re.match(r"^\| `([^`]+)` \|(.*)$", line)
+            case = cases.get(row.group(1)) if row else None
+            if not case or not case["expect"]["publications"]:
+                continue
+            nameless = {p["signer_hex"] is None for p in case["expect"]["publications"]}
+            if len(nameless) != 1:
+                continue
+            says = re.search(r"no signer|nobody", row.group(2)) is not None
+            if says != nameless.pop():
+                print(f"{doc}: the row for {row.group(1)!r} {'says' if says else 'does not say'} no signer, "
+                      f"and {name} {'names' if says else 'names no'} one")
+                bad += 1
     return bad
 
 
@@ -2216,26 +2279,85 @@ def _envelope_skip(data: bytes, off: int) -> int:
     return off
 
 
+def _valid_item(data: bytes, off: int, depth: int):
+    """One valid CBOR item of a submitted protected header, `depth` below a label's value (a label and
+    its value are depth 0, each item a container or tag holds one deeper, as D6 and KAT-39 count it):
+    (the item if it is an integer or a text string, else None; the offset after it). Heads are read as
+    written, definite or indefinite. It raises ValueError for an item that is not well formed, text
+    that is not valid UTF-8 (each chunk of a chunked text string on its own), or an item deeper than
+    NESTING_LIMIT."""
+    if depth > NESTING_LIMIT:
+        raise ValueError(f"an item at depth {depth}")
+    start = off
+    major, n, off = _lenient_head(data, off)
+    if major in (0, 1):
+        if n is None:
+            raise ValueError("an indefinite-length integer")
+        return (n if major == 0 else -1 - n), off
+    if major in (2, 3):
+        chunks = []
+        if n is not None:
+            chunks.append((off, off + n))
+            off += n
+        else:
+            while data[off:off + 1] != b"\xff":
+                chunk_major, chunk_n, off = _lenient_head(data, off)
+                if chunk_major != major or chunk_n is None:
+                    raise ValueError("a bad chunk of an indefinite string")
+                chunks.append((off, off + chunk_n))
+                off += chunk_n
+            off += 1
+        if off > len(data):
+            raise ValueError("truncated string")
+        if major == 2:
+            return None, off
+        return "".join(bytes(data[a:b]).decode("utf-8") for a, b in chunks), off
+    if major in (4, 5):
+        read = 0
+        while (n is None and data[off:off + 1] != b"\xff") or (n is not None and read < n * (2 if major == 5 else 1)):
+            off = _valid_item(data, off, depth + 1)[1]
+            read += 1
+        if n is None:
+            if major == 5 and read % 2:
+                raise ValueError("an indefinite-length map with a key and no value")
+            off += 1
+        return None, off
+    if n is None:
+        raise ValueError("a break where an item belongs")
+    if major == 6:
+        return None, _valid_item(data, off, depth + 1)[1]
+    if data[start] & 0x1F == 24 and n < 32:
+        raise ValueError("a two-byte simple value below 32 is not well-formed")
+    return None, off
+
+
 def _submitted_protected(content: bytes) -> dict:
-    """D2: the protected header as submitted is well-formed CBOR and a map with no duplicate labels.
-    Key order and head lengths inside it are the signer's; they are hashed as submitted."""
+    """D2: the protected header as submitted is valid CBOR: a map whose labels are integers or text
+    strings, every text string valid UTF-8, nothing nested deeper than NESTING_LIMIT (_valid_item),
+    and no label twice. A simple value, a float, a byte string or a tag is not a label. Key order and
+    head lengths inside it are the signer's; they are hashed as submitted. Returns the labels."""
     try:
         major, n, off = _lenient_head(content, 0)
         if major != 5:
             raise Refused("protected_header_invalid", "not a map")
-        labels = {}
-        while (n is None and content[off:off + 1] != b"\xff") or (n is not None and len(labels) < n):
-            k, off = _lenient_item(content, off)
-            k = bytes(k) if isinstance(k, Span) else k
-            if isinstance(k, (list, dict)) or k in labels:
-                raise Refused("protected_header_invalid", f"duplicate or unusable label {k!r}")
-            labels[k], off = _lenient_item(content, off)
+        labels, seen = {}, set()
+        while (n is None and content[off:off + 1] != b"\xff") or (n is not None and len(seen) < n):
+            k, value_at = _valid_item(content, off, 0)
+            if not isinstance(k, (int, str)):
+                raise Refused("protected_header_invalid", f"label {content[off:value_at].hex()} is not an integer "
+                                                          "or a text string")
+            if k in seen:
+                raise Refused("protected_header_invalid", f"label {k!r} twice")
+            seen.add(k)
+            off = _valid_item(content, value_at, 0)[1]
+            if not (k in (LABEL_ALG, LABEL_KID) and content[value_at] >> 5 == 6):  # D4: a tagged alg is left out
+                labels[k] = _lenient_item(content, value_at)[0]
         if n is None:
             off += 1
         if off != len(content):
             raise Refused("protected_header_invalid", "bytes after the map")
         return labels
-    except (ValueError, IndexError, UnicodeDecodeError, RecursionError) as e:
+    except DECODE_ERRORS as e:
         if isinstance(e, Refused):
             raise
         raise Refused("protected_header_invalid", str(e)) from None
@@ -2461,7 +2583,8 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
                 raise Refused("grant_payload_mismatch", "the -65538 fields do not hash to the signed payload")
             protected = envelope["protected"][len(envelope["protected"]) - _bstr_len(envelope["protected"]):]
             signature = envelope["signature"][len(envelope["signature"]) - _bstr_len(envelope["signature"]):]
-            refuse_high_s(signature)
+            # No low-s rule here: the leaf binds the fields, not this signature, so its high-s twin changes
+            # neither the leaf nor any receipt count. The receipts' low-s rule stays (ADR-0045).
             if not es256_verify(es256_key(keys["grant_owner"]), sig_structure(protected, payload), signature):
                 raise Refused("signature_invalid", "the owner's signature does not verify over the payload")
             chosen = 0
@@ -2974,7 +3097,7 @@ def main() -> int:
     if sys.argv[1:] == ["--self-test"]:
         return self_test()
     bad = check_leaf_vectors() + check_grant_vectors() + check_voucher_vector() + check_ks256_low_s_vector()
-    bad += check_delegated_spend_statements() + check_payment_nonce() + check_leaf_salt()
+    bad += check_delegated_spend_statements() + check_auditor_tables() + check_payment_nonce() + check_leaf_salt()
     bad += check_known_answers() + check_kat39() + check_mmr_profile_01()
     if os.path.exists(os.path.join(FIXTURES, "grant_vectors_negative.json")):
         bad += check_negative_vectors()

@@ -615,6 +615,62 @@ def statements_fixture():
                               + other[unprot_at + 1:])
     other_text_payload = (other[:pay_at - len(pay_head)] + bytes([pay_head[0] + 0x20]) + pay_head[1:]
                           + other[pay_at:])
+    # Protected headers that are not valid CBOR (a map whose labels are integers or text strings, its text
+    # valid UTF-8, nested at most 16 deep, no label twice): each is a form fault of the data-hash form.
+    def stranger_with_label(label: bytes, value: bytes) -> bytes:
+        return sign_statement(b"\xa4" + other_protected[1:] + label + value, other_payload, stranger)
+
+    protected_bad_utf8 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x62\xff\xfe")
+    # A kid that is not UTF-8 text, with no code: the signer read does not need it, so the recovered
+    # address is still named.
+    protected_kid_bad_utf8 = sign_statement(
+        b"\xa3" + cv.cbor_encode({1: cv.KS256_ALG, 3: "application/octet-stream"})[1:] + b"\x04\x62\xff\xfe",
+        other_payload, stranger)
+    protected_simple_label = stranger_with_label(b"\xf5", b"\x01")
+    protected_nesting_17 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 17 + b"\x00")
+    protected_deeply_nested = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 2000 + b"\x00")
+    # A repeated alg, the first -7 and the second KS256 (a last-wins read would name the stranger), and
+    # a trailing entry whose value is missing, after alg and kid (a read that stops at kid would name them).
+    protected_duplicate_alg = sign_statement(b"\xa4\x01\x26" + other_protected[1:], other_payload, stranger)
+    protected_duplicate_alg_ks256_first = sign_statement(b"\xa4" + other_protected[1:] + b"\x01\x26",
+                                                        other_payload, stranger)
+    # A repeated alg whose two values agree, KS256 twice: a read that refuses only conflicting repeats
+    # would name the stranger.
+    protected_duplicate_alg_same = sign_statement(b"\xa4\x01" + cv.cbor_encode(cv.KS256_ALG) + other_protected[1:],
+                                                  other_payload, stranger)
+    protected_duplicate_kid = sign_statement(b"\xa4" + other_protected[1:] + b"\x04" + cv.cbor_encode(stranger.address),
+                                             other_payload, stranger)
+    # Which keys count as alg: a key is alg or kid only as a major-type-0 integer whose argument, at any head
+    # length, is 1 or 4. A tagged key (c1 01) is neither, so KS256 stands alone; a second alg written 18 01
+    # is a repeat. A content type that is text and not UTF-8 is not needed to name the signer.
+    protected_tagged_alg_key = sign_statement(b"\xa4" + other_protected[1:] + b"\xc1\x01\x26",
+                                              other_payload, stranger)
+    protected_duplicate_alg_long_head = sign_statement(
+        b"\xa4" + other_protected[1:] + b"\x18\x01" + cv.cbor_encode(cv.KS256_ALG), other_payload, stranger)
+    protected_cty_bad_utf8 = sign_statement(
+        b"\xa3" + cv.cbor_encode({1: cv.KS256_ALG})[1:] + b"\x03\x62\xff\xfe\x04"
+        + cv.cbor_encode(stranger.address), other_payload, stranger)
+    # A tagged value is neither alg nor kid: the value of either reads only as an untagged item of its type.
+    # So KS256 written c1 <KS256> names nobody, and so does a kid with code written c1 54 <address>; a tagged
+    # -65800 (c1, and c3, which wraps no byte string) is not the WebAuthn algorithm and is not refused.
+    cty_text = cv.cbor_encode(3) + cv.cbor_encode("application/octet-stream")
+    protected_tagged_alg_value = sign_statement(
+        b"\xa3\x01\xc1" + cv.cbor_encode(cv.KS256_ALG) + cty_text + cv.cbor_encode(4)
+        + cv.cbor_encode(stranger.address), other_payload, stranger)
+    safe_protected_tagged_kid = (b"\xa3" + cv.cbor_encode(1) + cv.cbor_encode(cv.KS256_ALG) + cty_text
+                                 + cv.cbor_encode(4) + b"\xc1" + cv.cbor_encode(safe.address))
+    safe_statement_tagged_kid = sign_statement(safe_protected_tagged_kid, other_payload, stranger)
+    safe_attestation_tagged_kid = dict(
+        safe_attestation, digest_hex=cv.keccak256(cv.cbor_encode(
+            ["Signature1", safe_protected_tagged_kid, b"", other_payload])).hex(),
+        signature_hash_hex=cv.keccak256(safe_statement_tagged_kid[-65:]).hex())
+    protected_tagged_webauthn = {
+        tag: sign_statement(b"\xa3\x01" + bytes([tag]) + cv.cbor_encode(cv.WEBAUTHN_ALG) + cty_text
+                            + cv.cbor_encode(4) + cv.cbor_encode(stranger.address), other_payload, stranger)
+        for tag in (0xC1, 0xC3)}
+    protected_entry_cut_short = sign_statement(b"\xa4" + other_protected[1:] + b"\x3a\x00\x01\x11\x6f",
+                                               other_payload, stranger)
+    ab_tag18_long = b"\xd8\x12" + ab_bytes
     # Preimages a log could anchor as given, which are no strict data-hash form: trailing bytes after the
     # signature, a fifth element, and bytes in which no COSE_Sign1 elements can be located.
     with_trailing_byte = data_hash_form(other) + b"\x00"
@@ -928,6 +984,155 @@ def statements_fixture():
          "expect": {"publications": [pub(tagged_spend, D_AB.struct_hash, "flag:malformed-entry", None,
                                          as_given=True)],
                     "route": "refused:tag-present"}},
+        {"name": "flag/tag-in-statement-with-protected-invalid-utf8", "rule": "1b",
+         "note": "the stranger's statement with a text string that is not UTF-8 under -70000 in its protected "
+                 "header: the header is not valid CBOR, a form fault that survives into the data-hash form, so "
+                 "the tag is flagged malformed-entry; the signer read decodes only alg and kid, not that text, so "
+                 "the tag in the signed payload is the stranger's",
+         "cose_sign1_hex": protected_bad_utf8.hex(), "anchored": anchored(protected_bad_utf8),
+         "expect": {"publications": [pub(protected_bad_utf8, D_AB.struct_hash, "flag:malformed-entry", stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-kid-invalid-utf8", "rule": "1b",
+         "note": "the stranger's statement whose protected kid is a text string that is not UTF-8, with no "
+                 "code: a form fault, so the tag is flagged malformed-entry; the signer read needs alg, and kid "
+                 "only for a kid with code, so the tag is attributed to the stranger the signature recovers to",
+         "cose_sign1_hex": protected_kid_bad_utf8.hex(), "anchored": anchored(protected_kid_bad_utf8),
+         "expect": {"publications": [pub(protected_kid_bad_utf8, D_AB.struct_hash, "flag:malformed-entry",
+                                         stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-simple-label", "rule": "1b",
+         "note": "the stranger's statement with the label true (f5) in its protected header: labels are integers "
+                 "or text strings, so the header is not valid, a form fault, and the tag is flagged "
+                 "malformed-entry; the header decodes as a map naming KS256 and the stranger's kid, so the tag "
+                 "in the signed payload is the stranger's",
+         "cose_sign1_hex": protected_simple_label.hex(), "anchored": anchored(protected_simple_label),
+         "expect": {"publications": [pub(protected_simple_label, D_AB.struct_hash, "flag:malformed-entry", stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-nesting-17", "rule": "1b",
+         "note": "the stranger's statement with 17 nested arrays under -70000 in its protected header, the "
+                 "integer 0 innermost at depth 17, one past the limit: a form fault, so the tag is flagged "
+                 "malformed-entry, and the stranger's, as the header decodes as a map naming the signer",
+         "cose_sign1_hex": protected_nesting_17.hex(), "anchored": anchored(protected_nesting_17),
+         "expect": {"publications": [pub(protected_nesting_17, D_AB.struct_hash, "flag:malformed-entry", stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-deeply-nested", "rule": "1b",
+         "note": "the stranger's statement with 2000 nested arrays under -70000 in its protected header: a form "
+                 "fault, so the tag is flagged malformed-entry; the signer read walks the header by extent and "
+                 "decodes only alg and kid, so nesting past any decoder's depth limit leaves the stranger named",
+         "cose_sign1_hex": protected_deeply_nested.hex(), "anchored": anchored(protected_deeply_nested),
+         "expect": {"publications": [pub(protected_deeply_nested, D_AB.struct_hash, "flag:malformed-entry",
+                                         stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-duplicate-alg", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds alg twice, -7 then KS256: a label twice "
+                 "is a form fault, so the tag is flagged malformed-entry, and the signer read does not choose "
+                 "between the two, so the tag is attributed to nobody; the row with KS256 first pins the "
+                 "other order",
+         "cose_sign1_hex": protected_duplicate_alg.hex(), "anchored": anchored(protected_duplicate_alg),
+         "expect": {"publications": [pub(protected_duplicate_alg, D_AB.struct_hash, "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-duplicate-alg-ks256-first", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds alg twice, KS256 then -7: the mirror "
+                 "of the -7-then-KS256 row, so a read that keeps the first alg, or the last, names the "
+                 "stranger in one of the two; the tag is flagged malformed-entry, attributed to nobody",
+         "cose_sign1_hex": protected_duplicate_alg_ks256_first.hex(),
+         "anchored": anchored(protected_duplicate_alg_ks256_first),
+         "expect": {"publications": [pub(protected_duplicate_alg_ks256_first, D_AB.struct_hash,
+                                         "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-duplicate-alg-same", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds alg twice, KS256 both times, then kid: "
+                 "a repeated alg leaves the statement unattributed whether or not the values agree, so a read "
+                 "that refuses only conflicting repeats names the stranger; the tag is flagged "
+                 "malformed-entry, attributed to nobody",
+         "cose_sign1_hex": protected_duplicate_alg_same.hex(), "anchored": anchored(protected_duplicate_alg_same),
+         "expect": {"publications": [pub(protected_duplicate_alg_same, D_AB.struct_hash, "flag:malformed-entry",
+                                         None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-duplicate-kid", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds kid twice, the stranger's address "
+                 "both times: a read that ignores the repeat would name the stranger; a repeated kid is a "
+                 "form fault, the signer read does not choose, so the tag is flagged malformed-entry, "
+                 "attributed to nobody",
+         "cose_sign1_hex": protected_duplicate_kid.hex(), "anchored": anchored(protected_duplicate_kid),
+         "expect": {"publications": [pub(protected_duplicate_kid, D_AB.struct_hash, "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-tagged-alg-key", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds alg KS256, then a second alg -7 under "
+                 "the tagged key c1 01: a tagged key is neither alg nor kid, so there is one alg and the tag "
+                 "is flagged malformed-entry, attributed to the stranger the signature recovers to",
+         "cose_sign1_hex": protected_tagged_alg_key.hex(), "anchored": anchored(protected_tagged_alg_key),
+         "expect": {"publications": [pub(protected_tagged_alg_key, D_AB.struct_hash, "flag:malformed-entry",
+                                         stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-duplicate-alg-long-head", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds alg KS256, then KS256 again under the "
+                 "key written 18 01: a key counts by its argument at any head length, so alg is repeated, "
+                 "the tag is flagged malformed-entry, attributed to nobody",
+         "cose_sign1_hex": protected_duplicate_alg_long_head.hex(),
+         "anchored": anchored(protected_duplicate_alg_long_head),
+         "expect": {"publications": [pub(protected_duplicate_alg_long_head, D_AB.struct_hash,
+                                         "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-content-type-invalid-utf8", "rule": "1b",
+         "note": "the stranger's statement whose protected content type is a text string that is not UTF-8: "
+                 "a form fault, so the tag is flagged malformed-entry; a content type that does not decode "
+                 "is left out and does not unattribute the signer, so the tag is the stranger's",
+         "cose_sign1_hex": protected_cty_bad_utf8.hex(), "anchored": anchored(protected_cty_bad_utf8),
+         "expect": {"publications": [pub(protected_cty_bad_utf8, D_AB.struct_hash, "flag:malformed-entry",
+                                         stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-tagged-alg-value", "rule": "1b",
+         "note": "the stranger's statement whose protected alg is KS256 written under tag 1 (c1 <KS256>): the "
+                 "value of alg reads only as an untagged integer, so it is left out and the signer is "
+                 "nobody; admission accepts it, as a tagged alg is not -65800",
+         "cose_sign1_hex": protected_tagged_alg_value.hex(), "anchored": anchored(protected_tagged_alg_value),
+         "expect": {"publications": [pub(protected_tagged_alg_value, D_AB.struct_hash, "flag:outside-key-2",
+                                         None)],
+                    "route": "accepted"}},
+        {"name": "flag/tag-in-contract-signed-statement-tagged-kid", "rule": "1b",
+         "note": "the contract's statement with its kid written under tag 1 (c1 54 <address>), and an "
+                 "attestation that binds that contract: the value of kid reads only as an untagged byte "
+                 "string, so the kid is left out and the signer is nobody, attestation or not",
+         "auditor": {"chain_id": CHAIN_ID, "kid_has_code": True, "registration_block": 123456,
+                     "attestations": [safe_attestation_tagged_kid]},
+         "cose_sign1_hex": safe_statement_tagged_kid.hex(), "anchored": anchored(safe_statement_tagged_kid),
+         "expect": {"publications": [pub(safe_statement_tagged_kid, D_AB.struct_hash, "flag:outside-key-2",
+                                         None)],
+                    "route": "accepted"}},
+        *[{"name": f"flag/tag-in-statement-with-protected-alg-webauthn-under-tag-{tag - 0xC0}", "rule": "1b",
+           "note": f"the stranger's statement whose protected alg is -65800 written under tag {tag - 0xC0}: "
+                   "the value of alg reads only as an untagged integer, so it is not the WebAuthn algorithm "
+                   "and admission does not refuse it; the signer is nobody",
+           "cose_sign1_hex": protected_tagged_webauthn[tag].hex(),
+           "anchored": anchored(protected_tagged_webauthn[tag]),
+           "expect": {"publications": [pub(protected_tagged_webauthn[tag], D_AB.struct_hash,
+                                           "flag:outside-key-2", None)],
+                      "route": "accepted"}} for tag in (0xC1, 0xC3)],
+        {"name": "flag/tag-in-statement-with-protected-entry-cut-short", "rule": "1b",
+         "note": "the stranger's statement whose protected header ends in a label with no value, after alg and "
+                 "kid: an entry whose extent cannot be found leaves the signer read with nothing to attribute "
+                 "to, though alg and kid come before it, so the tag is flagged malformed-entry, attributed to "
+                 "nobody",
+         "cose_sign1_hex": protected_entry_cut_short.hex(), "anchored": anchored(protected_entry_cut_short),
+         "expect": {"publications": [pub(protected_entry_cut_short, D_AB.struct_hash, "flag:malformed-entry",
+                                         None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/delegation-anchored-as-given-untagged", "rule": "1b",
+         "note": "delegation/D_AB's bare bytes, without tag 18, anchored as given rather than through their "
+                 "data-hash form: a strict data-hash form begins 0xd2 0x84, so these bytes are not one, and the "
+                 "tag at key 2 is flagged malformed-entry, not well-formed; it sits in the signed payload, so it "
+                 "is attributed to agent A",
+         "cose_sign1_hex": ab_bytes.hex(), "anchored": anchored(ab_bytes, as_given=True),
+         "expect": {"publications": [pub(ab_bytes, D_AB.struct_hash, "flag:malformed-entry", a_stmt, as_given=True)],
+                    "route": "accepted"}},
+        {"name": "flag/delegation-anchored-as-given-tag18-long", "rule": "1b",
+         "note": "delegation/D_AB's bytes led by tag 18 written 0xd8 0x12, anchored as given: not a strict "
+                 "data-hash form either, so the tag at key 2 is flagged malformed-entry, attributed to agent A",
+         "cose_sign1_hex": ab_tag18_long.hex(), "anchored": anchored(ab_tag18_long, as_given=True),
+         "expect": {"publications": [pub(ab_tag18_long, D_AB.struct_hash, "flag:malformed-entry", a_stmt,
+                                         as_given=True)],
+                    "route": "refused:envelope_not_shortest_form"}},
         {"name": "flag/tag-in-non-cose-entry", "rule": "1b",
          "note": "bytes that are no COSE_Sign1 (a text string head, then TAG ‖ H(D_AB)), anchored as given: no "
                  "elements can be located, yet PublishedEnforcer accepts them, so they publish D_AB, flagged "

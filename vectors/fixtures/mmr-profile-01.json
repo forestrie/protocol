@@ -398,6 +398,15 @@
       "note": "label 1 twice"
     },
     {
+      "name": "reject/protected-duplicate-label-long-head",
+      "statement_hex": "84581ca3012604502e84ff5d1dacc5b30127287b10d7733f18013a00010107a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "{01: -7, 04: kid, 18 01: -65800}: label 1 twice, the second time with a one-byte argument. Labels compare by value, and head lengths are the signer's, so this is a duplicate; a check that compares raw key bytes misses it and leaves alg ambiguous between -7 and -65800"
+    },
+    {
       "name": "reject/protected-trailing-bytes",
       "statement_hex": "8456a2012604502e84ff5d1dacc5b30127287b10d7733f00a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
       "expect": {
@@ -405,6 +414,123 @@
         "reason": "protected_header_invalid"
       },
       "note": "a byte after the protected map, inside its byte string"
+    },
+    {
+      "name": "reject/protected-invalid-utf8",
+      "statement_hex": "84581da3012604502e84ff5d1dacc5b30127287b10d7733f3a0001116f62fffea04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "a value of an unread label that is a text string not valid UTF-8: a protected header is valid CBOR"
+    },
+    {
+      "name": "accept/protected-nesting-16",
+      "statement_hex": "84582ba3012604502e84ff5d1dacc5b30127287b10d7733f3a0001116f8181818181818181818181818181818100a04b6c6f6720656e74727920315840ffd8e67b267887cc4f5ec531994b695c58dc36474d1ae659ac136926417bc1f2275e3b06757b46da708e145242749adc8a4bd6a65d62ccbc42df16cc32893f54",
+      "expect": {
+        "result": "accept",
+        "entry_digest_hex": "42e66adc2f07f9c291333a862f8fa309f6e999119761d16f7e491a2f78171ab9"
+      },
+      "note": "a value of an unread label that is 16 arrays nested in one another, the integer 0 innermost: the label's value is depth 0, so the 0 is at depth 16, the limit, as KAT-39's skip/depth-16-arrays counts it"
+    },
+    {
+      "name": "reject/protected-nesting-17",
+      "statement_hex": "84582ca3012604502e84ff5d1dacc5b30127287b10d7733f3a0001116f818181818181818181818181818181818100a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the same with 17 arrays, the 0 at depth 17, one past the limit"
+    },
+    {
+      "name": "accept/protected-nesting-16-mixed",
+      "statement_hex": "845830a3012604502e84ff5d1dacc5b30127287b10d7733f3a0001116f81a100c181a100c181a100c181a100c181a100c18100a04b6c6f6720656e74727920315840c865a32ebab2de14ea8304f09fc20a1b37e01c4ac5298fc5ea0d6212b81d3ec55a6ad06c60dd8a947f6d962111bad6b7d18977d183fa05629763a6f3b2e636c2",
+      "expect": {
+        "result": "accept",
+        "entry_digest_hex": "40233307113b5247a2e0e7e06ae5e5e96e6c110229dd9ef2443e8da47a7815b9"
+      },
+      "note": "a value of an unread label that is 16 arrays, maps and tags in turn, nested in one another, the 0 at depth 16: a map or a tag counts as a level as an array does"
+    },
+    {
+      "name": "reject/protected-nesting-17-mixed",
+      "statement_hex": "845832a3012604502e84ff5d1dacc5b30127287b10d7733f3a0001116f81a100c181a100c181a100c181a100c181a100c181a10000a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the same with 17 levels, the 0 at depth 17"
+    },
+    {
+      "name": "accept/protected-text-label",
+      "statement_hex": "845818a3012604502e84ff5d1dacc5b30127287b10d7733f617801a04b6c6f6720656e74727920315840fda29626271802163dc99cd9f23ea7af543bc2b385824efb81d2e39d0a75d7367b3f9030b5fac71b68521bb131fd0d6ed1d43b62e86dea7637d5659bff31db66",
+      "expect": {
+        "result": "accept",
+        "entry_digest_hex": "1e601357968f99229ac0ad1cc4edb06f24babd66e61e0268b2ec422b8c9c3569"
+      },
+      "note": "a label that is the text string \"x\", with the integer 1 as its value: labels are integers or text strings, so a valid text label is admitted"
+    },
+    {
+      "name": "accept/protected-chunked-text-label",
+      "statement_hex": "84581da3012604502e84ff5d1dacc5b30127287b10d7733f7f62c3a96161ff01a04b6c6f6720656e7472792031584084e0df6cb643dcb8375ef1af3f9af5807956db9e201c214c76c9c91814fa364b75d0a5fe84283758f3d64651abb39065e8ee3a04cb2c6edcc0d8e4e14d7c9529",
+      "expect": {
+        "result": "accept",
+        "entry_digest_hex": "908146640443e3c738b31a77e36db0de1776b112277296aabce55f3391793584"
+      },
+      "note": "a label that is an indefinite-length text string of two chunks, c3 a9 and a, each valid UTF-8 on its own: admitted, so refusing every text label or every chunked string fails here"
+    },
+    {
+      "name": "reject/protected-text-label-invalid-utf8",
+      "statement_hex": "845819a3012604502e84ff5d1dacc5b30127287b10d7733f62fffe01a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "a label that is a text string not valid UTF-8: the check holds for a label, not only for a value"
+    },
+    {
+      "name": "reject/protected-simple-label",
+      "statement_hex": "8457a3012604502e84ff5d1dacc5b30127287b10d7733ff501a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the label true (f5): labels are integers or text strings, so a simple value is refused as a label, not as a duplicate of another simple value"
+    },
+    {
+      "name": "reject/protected-float-label",
+      "statement_hex": "845819a3012604502e84ff5d1dacc5b30127287b10d7733ff93e0001a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the label 1.5 (f9 3e00): a float is not a label"
+    },
+    {
+      "name": "reject/protected-bstr-label",
+      "statement_hex": "845818a3012604502e84ff5d1dacc5b30127287b10d7733f410001a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the label h'00', a byte string: labels are integers or text strings, so a byte string is not a label"
+    },
+    {
+      "name": "reject/protected-tag-label",
+      "statement_hex": "845818a3012604502e84ff5d1dacc5b30127287b10d7733fc10501a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the label 1(5), the integer 5 under tag 1: a tagged item is not a label, and the tag is not stripped"
+    },
+    {
+      "name": "reject/protected-chunked-text-split-code-point",
+      "statement_hex": "84581ca3012604502e84ff5d1dacc5b30127287b10d7733f7f61c361a9ff01a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "a label that is an indefinite-length text string of two chunks, c3 and a9, which join to a valid code point (U+00E9) that neither chunk holds: each chunk is a text string and is checked on its own"
     },
     {
       "name": "reject/webauthn-alg",
@@ -863,6 +989,34 @@
         "reason": "receipt_malformed"
       },
       "note": "a 31-byte path element"
+    },
+    {
+      "name": "reject/long-path-element",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158528303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58214a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff041004901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "a 33-byte path element: a node is hashed with its sibling unframed, BE8(pos) ‖ left ‖ right, so a 33-byte sibling beside a 31-byte value could re-split an honest parent's preimage; a path element is exactly 32 bytes, so a verifier that refuses only short elements is not enough"
+    },
+    {
+      "name": "reject/empty-path-element",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158308303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d404901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "a 0-byte path element"
     },
     {
       "name": "reject/high-s",
@@ -1397,6 +1551,16 @@
       "note": "a Forestrie-Grant carrying a second receipt: a Forestrie-Grant carries exactly one (D5, ADR-0073)"
     },
     {
+      "name": "reject/grant-receipt-high-s",
+      "kind": "grant",
+      "transparent_statement_hex": "d28455a2012604501815c6f8776af1438068ba4e20b8a0e2a219018a8158bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518300825820877a7f3208fa70ed930e5f508f503d0b0f6684b09a1656178215e263295a27f75820846eed53236f8f501e584f2eed8bd2a7607be8f7953acd38bab662bf0d2248104901019ad40000000000f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f65e42cb31de37effcb26bcd20885cd0c8c8faa879cf351c9330b943631239ed2f03a00010001585ba601582000000000000000000000000000000000000102030405060708090a0b0c0d0e0f02582000000000000000000000000000000000101112131415161718191a1b1c1d1e1f03480000000000000001041903e805010642abcd582037ba4d6d92cfac9b673379005bc24f5fd2acf08e8920782ed37c782d69aea553584018ebc3fec42d1dd9911847d005b2c896448ffd03edd9ddc07237e2b0bd9068d61bee086be5d24785801029c79bb9996f8098745853b07ff8578bc84f0fbc7cdc",
+      "expect": {
+        "result": "reject",
+        "reason": "signature_malleable"
+      },
+      "note": "a Forestrie-Grant whose one receipt carries its signature's high-s twin: the count is one, so it passes, and the receipt's own reason is reported. Unlike the owner's signature, a receipt's is held to low-s (ADR-0045, amendment of 2026-11-10)"
+    },
+    {
       "name": "reject/grant-fields-substituted",
       "kind": "grant",
       "transparent_statement_hex": "d28455a2012604501815c6f8776af1438068ba4e20b8a0e2a219018a8158bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518300825820877a7f3208fa70ed930e5f508f503d0b0f6684b09a1656178215e263295a27f75820846eed53236f8f501e584f2eed8bd2a7607be8f7953acd38bab662bf0d2248104901019ad40000000000f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c452613a00010001585ba601582000000000000000000000000000000000000102030405060708090a0b0c0d0e0f02582000000000000000000000000000000000101112131415161718191a1b1c1d1e1f03480000000000000001041903e905010642abcd582037ba4d6d92cfac9b673379005bc24f5fd2acf08e8920782ed37c782d69aea553584018ebc3fec42d1dd9911847d005b2c896448ffd03edd9ddc07237e2b0bd9068d61bee086be5d24785801029c79bb9996f8098745853b07ff8578bc84f0fbc7cdc",
@@ -1508,14 +1672,15 @@
       "note": "a payload that is not the inner hash of the -65538 fields, validly signed by the owner: a verifier that recomputes the digest from the fields and never compares the payload would accept it"
     },
     {
-      "name": "reject/grant-owner-signature-high-s",
+      "name": "accept/grant-owner-signature-high-s",
       "kind": "grant",
       "transparent_statement_hex": "d28455a2012604501815c6f8776af1438068ba4e20b8a0e2a219018a8158bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518300825820877a7f3208fa70ed930e5f508f503d0b0f6684b09a1656178215e263295a27f75820846eed53236f8f501e584f2eed8bd2a7607be8f7953acd38bab662bf0d2248104901019ad40000000000f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c452613a00010001585ba601582000000000000000000000000000000000000102030405060708090a0b0c0d0e0f02582000000000000000000000000000000000101112131415161718191a1b1c1d1e1f03480000000000000001041903e805010642abcd582037ba4d6d92cfac9b673379005bc24f5fd2acf08e8920782ed37c782d69aea553584018ebc3fec42d1dd9911847d005b2c896448ffd03edd9ddc07237e2b0bd9068d6e411f7931a2db87b7fefd638644666903c4e865553671e8c9c2e0273eca6a875",
       "expect": {
-        "result": "reject",
-        "reason": "signature_malleable"
+        "result": "accept",
+        "receipt_index": 0,
+        "entry_digest_hex": "37ba4d6d92cfac9b673379005bc24f5fd2acf08e8920782ed37c782d69aea553"
       },
-      "note": "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: refused as signature_malleable"
+      "note": "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: accepted, as a grant's leaf binds its fields (the inner hash), not the owner's signature, so the twin changes neither the leaf nor any receipt count; the low-s rule is the receipts' (ADR-0045, amendment of 2026-11-10; checkpoints-and-receipts.md section 4)"
     },
     {
       "name": "reject/grant-owner-signature",

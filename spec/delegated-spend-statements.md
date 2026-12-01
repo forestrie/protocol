@@ -394,15 +394,24 @@ A **strict data-hash form** is a preimage that the data-hash form rebuilt
 from it equals byte for byte, with no form fault: the leading tag 18 and the
 outer head exactly `d2 84`, every element head shortest and definite, the
 protected header, payload and signature byte strings (the payload possibly
-`null`), the protected header's content a well-formed CBOR map with no
-duplicate labels, and the unprotected header exactly `a0`. A strict data-hash
+`null`), the protected header's content valid CBOR (a map whose labels are
+integers or text strings, text that is valid UTF-8, nesting at most 16 as
+[ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D6 counts it, and no
+duplicate labels; anything else is `protected_header_invalid` at
+admission), and the unprotected header exactly `a0`. The unprotected header
+and the lenient read stay decode-free: they find extents and decode no text. A strict data-hash
 form is classified below. Any other preimage is *malformed*, including one
 with a missing or different leading tag, an outer head other than `d2 84`, or
 an unprotected header other than `a0`, so bytes anchored as given with those
-cannot read as well formed. So is a preimage with trailing bytes, a fifth
-element, elements that cannot be located, non-COSE bytes, or a form fault (a chunked or non-shortest element
-head, a protected header that is not a map or has duplicate labels, an element
-of the wrong type, which the elements being locatable does not prevent). Every tag in it is still a publication, flagged
+cannot read as well formed. A preimage is also malformed with any of:
+
+- trailing bytes, or a fifth element;
+- elements that cannot be located, or bytes that are no COSE_Sign1;
+- a form fault: a chunked or non-shortest element head, an element of the
+  wrong type (which the elements being locatable does not prevent), or a
+  protected header that is not valid CBOR in the sense above.
+
+Every tag in such a preimage is still a publication, flagged
 `malformed-entry`. A checkpoint authority can append a leaf that canopy's
 strict admission
 ([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
@@ -421,8 +430,8 @@ leaf always gets one verdict, the one the chain gives. Then:
 - every `DELEGATION_TAG ‖ H` in an anchored entry's data-hash form is a
   publication of `H`, which is what the chain accepts;
 - the auditor accepts one as **well formed** only when the preimage is a
-  strict data-hash form (which a statement rebuilt through its tag-18 form
-  or its bare array is, §3) holding a delegation statement, the tag
+  strict data-hash form (as the data-hash form of a statement the strict
+  envelope admits is, whether submitted tagged or bare, §3) holding a delegation statement, the tag
   and `H` are its payload's key 2, and `H` is the delegation hash recomputed
   from key 5;
 - it flags anything else, attributed to the statement's signer where the tag
@@ -474,12 +483,29 @@ ranges are each chunk's content bytes, never a chunk head or the break. The
 signer is read only when the protected header, payload and signature are all
 byte strings and the protected header's content is a map naming the KS256
 algorithm: the address the signature recovers to over that header and payload
-(or, for a `kid` with code, as below). A publication is attributed to that
+(or, for a `kid` with code, as below). The read of the protected header is as
+decode-free as the lenient read: it walks the map's entries by extent and
+decodes only the values of `alg`, `kid` (only for a `kid` with code) and the
+content type, never a label or a value elsewhere in the header. A content
+type that does not decode is left out and does not unattribute the signer.
+So text that is not UTF-8, a simple-value or float label, or nesting deeper than 16 or than any
+interpreter's stack, anywhere else in the header, leaves the signer named: a
+header that is not valid CBOR for those reasons is refused at admission, not
+unattributed here. `alg` and `kid` are the keys of major type 0 whose
+argument, at any head length, is 1 or 4 (`18 01` is `alg`), and a tagged key
+(`c1 01`) is neither. The value of `alg` or `kid` decodes only as an untagged
+item of its type (an integer, a byte string), so a tagged value (`alg` written
+`c1 <KS256>`, a `kid` written `c1 54 <address>`) is left out like a value that
+does not decode: nobody for `alg`, and nobody for a `kid` with code. A repeated `alg` or `kid`, or an entry whose extent cannot
+be found (even after `alg` and `kid`), leaves the statement unattributed: the
+read neither picks one of the two nor stops once it has both. A publication is attributed to that
 signer when the whole 32-byte `DELEGATION_TAG` lies inside one signed range,
 and to nobody otherwise: when the tag sits outside every signed range, when
 the elements cannot be located, when the payload is nil (the signature then
 covers detached content the entry does not hold), or when the protected header
-is not a byte string holding a map.
+is not a byte string whose content is a map (an integer or an array,
+say), or one of the values it needs does not decode. A `kid` with no code is
+not needed: one that does not decode leaves the recovered address named.
 
 Attribution follows the statement's `alg` (protected key 1) and, for KS256,
 its `kid` (protected key 4, the signer's 20-byte address):
@@ -549,6 +575,25 @@ the bytes of key 5's signature, which the delegation hash does not cover.
 | `flag/tag-in-protected-header-running-into-unprotected` | `TAG ‖ H[:31]` ending the protected header, with the empty unprotected header's `a0` as the last byte of `H` | `outside-key-2`, the stranger |
 | `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)`, in the payload of a statement whose protected header is the integer `5` | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
 | `flag/tag-in-unanchored-statement` | `H(D_AB)`, in a stranger's statement that no log registered, judged against the stranger's anchored entry | nothing published: `not_anchored` |
+| `flag/tag-in-statement-with-protected-invalid-utf8` | `H(D_AB)`, in the stranger's payload, its protected header holding text that is not UTF-8 | `malformed-entry`, the stranger; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-kid-invalid-utf8` | `H(D_AB)`, in the stranger's payload, its protected `kid` a text string that is not UTF-8, with no code | `malformed-entry`, the stranger; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-simple-label` | `H(D_AB)`, in the stranger's payload, its protected header holding the label `true` | `malformed-entry`, the stranger; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-nesting-17` | `H(D_AB)`, in the stranger's payload, its protected header nesting an item at depth 17 | `malformed-entry`, the stranger; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-deeply-nested` | `H(D_AB)`, in the stranger's payload, its protected header nesting 2000 arrays deep | `malformed-entry`, the stranger; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-alg` | `H(D_AB)`, in the stranger's payload, its protected header holding `alg` twice, `-7` then KS256 | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-alg-ks256-first` | `H(D_AB)`, in the stranger's payload, its protected header holding `alg` twice, KS256 then `-7` | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-alg-same` | `H(D_AB)`, in the stranger's payload, its protected header holding `alg` twice, KS256 both times | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-kid` | `H(D_AB)`, in the stranger's payload, its protected header holding `kid` twice, the stranger's address both times | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-tagged-alg-value` | `H(D_AB)`, in the stranger's payload, its protected `alg` written `c1 <KS256>` | `outside-key-2`, no signer; the route accepts it |
+| `flag/tag-in-contract-signed-statement-tagged-kid` | the same, its protected `kid` written `c1 54 <address>`, with an attestation that binds that contract | `outside-key-2`, no signer; the route accepts it |
+| `flag/tag-in-statement-with-protected-alg-webauthn-under-tag-1` | `H(D_AB)`, in the stranger's payload, its protected `alg` written `c1 <-65800>` | `outside-key-2`, no signer; the route accepts it |
+| `flag/tag-in-statement-with-protected-alg-webauthn-under-tag-3` | the same under tag 3 (`c3 <-65800>`) | `outside-key-2`, no signer; the route accepts it |
+| `flag/tag-in-statement-with-protected-tagged-alg-key` | `H(D_AB)`, in the stranger's payload, its protected header holding `alg` KS256, then a second `alg` `-7` under the tagged key `c1 01` | `malformed-entry`, the stranger; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-alg-long-head` | `H(D_AB)`, in the stranger's payload, its protected header holding `alg` KS256 twice, the second under the key written `18 01` | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-content-type-invalid-utf8` | `H(D_AB)`, in the stranger's payload, its protected content type a text string that is not UTF-8 | `malformed-entry`, the stranger; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-entry-cut-short` | `H(D_AB)`, in the stranger's payload, its protected header ending in a label with no value, after `alg` and `kid` | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
+| `flag/delegation-anchored-as-given-untagged` | `H(D_AB)` at key 2 of `delegation/D_AB`'s bare bytes, without tag 18, anchored as given | `malformed-entry`, agent A: the bytes are no strict data-hash form |
+| `flag/delegation-anchored-as-given-tag18-long` | `H(D_AB)` at key 2 of `delegation/D_AB`'s bytes led by tag 18 written `0xd8 0x12`, anchored as given | `malformed-entry`, agent A; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-protected-header-nil-payload` | `H(D_AB)`, in the protected header of a stranger's statement with a nil payload (`f6`), given untagged | `outside-key-2`, no signer |
 | `flag/tag-in-another-statement-type-unprotected-invalid-utf8` | `H(D_AB)`, in the payload of the stranger's statement with a text string that is not UTF-8 in its unprotected header | `outside-key-2`, the stranger |
 | `flag/tag-in-another-statement-type-unprotected-deeply-nested` | `H(D_AB)`, in the payload of the stranger's statement with 2000 nested arrays in its unprotected header | `outside-key-2`, the stranger |

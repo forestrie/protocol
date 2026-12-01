@@ -12,4 +12,5 @@
 | [adr-0071-session-key-endorsement-in-kcwt](adr-0071-session-key-endorsement-in-kcwt.md) | The session-key endorsement rides in the protected header, as a kcwt CWT | ready |
 | [adr-0072-mmr-profile-01-adoption](adr-0072-mmr-profile-01-adoption.md) | Forestrie adopts COSE Receipts for MMRs, draft -01 | accepted |
 | [adr-0073-receipts-at-394-count-and-selection](adr-0073-receipts-at-394-count-and-selection.md) | Receipts at 394 count and selection | accepted |
+| [adr-0074-strict-statement-protected-headers-and-the-scope-of-low-s](adr-0074-strict-statement-protected-headers-and-the-scope-of-low-s.md) | Strict statement protected headers and the scope of low-s | accepted |
 <!-- dox:index:end -->

@@ -1391,14 +1391,447 @@
       }
     },
     {
+      "name": "flag/tag-in-statement-with-protected-invalid-utf8",
+      "rule": "1b",
+      "note": "the stranger's statement with a text string that is not UTF-8 under -70000 in its protected header: the header is not valid CBOR, a form fault that survives into the data-hash form, so the tag is flagged malformed-entry; the signer read decodes only alg and kid, not that text, so the tag in the signed payload is the stranger's",
+      "cose_sign1_hex": "845840a4013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273d3a0001116f62fffea05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841bef775b277906fa0be8596f2c1be300347c941720e7cfc83476763ad8f19341e17567c57c723ba426d48bd8b7cd57bcba7944549eeae5121d00e53b74a7e7cb001",
+      "anchored": {
+        "mmr_index": 46,
+        "idtimestamp_hex": "019a8f9000000015",
+        "leaf_hex": "a6ba0b7f3a26105d6321bc540e93d673cba4d467baa7518931776a2d0d0446c0"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 111,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-kid-invalid-utf8",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected kid is a text string that is not UTF-8, with no code: a form fault, so the tag is flagged malformed-entry; the signer read needs alg, and kid only for a kid with code, so the tag is attributed to the stranger the signature recovers to",
+      "cose_sign1_hex": "845826a3013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0462fffea05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841fe463c5d542f32c2d83871e443aedbb8b0d0e29469f8d4add05c1d667c99281434c274772daac0dc5bedd7fd32327e4cc894b7d208f573f478693139b8c2c2e201",
+      "anchored": {
+        "mmr_index": 47,
+        "idtimestamp_hex": "019a8f9000000016",
+        "leaf_hex": "655b5fd916e789272ed12948e24b40967740f5ffd16683cedb9da8a41ad5354d"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 85,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-simple-label",
+      "rule": "1b",
+      "note": "the stranger's statement with the label true (f5) in its protected header: labels are integers or text strings, so the header is not valid, a form fault, and the tag is flagged malformed-entry; the header decodes as a map naming KS256 and the stranger's kid, so the tag in the signed payload is the stranger's",
+      "cose_sign1_hex": "84583aa4013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273df501a05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841339fb894da5027a084117ea3c6b25143586b824b7813ac5ab7000d2064f457c75fef62ac3ffbcf2be0780578586029c43f08d9f11f571ba8cdfb199bad4f043800",
+      "anchored": {
+        "mmr_index": 49,
+        "idtimestamp_hex": "019a8f9000000017",
+        "leaf_hex": "65534b694170e2bfba7dfefca61f11a126a2b9b138892b1ef62f16f70dde8cf1"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 105,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-nesting-17",
+      "rule": "1b",
+      "note": "the stranger's statement with 17 nested arrays under -70000 in its protected header, the integer 0 innermost at depth 17, one past the limit: a form fault, so the tag is flagged malformed-entry, and the stranger's, as the header decodes as a map naming the signer",
+      "cose_sign1_hex": "84584fa4013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273d3a0001116f818181818181818181818181818181818100a05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c584173cfd48828b691036e9f7d806eabee4e9d1b41ae62453b31b0c17d03e3e164cd574e390d1e32a3830cba1e8c79cdbd579628a4a17bf1234e3e28f74f0e8f119000",
+      "anchored": {
+        "mmr_index": 50,
+        "idtimestamp_hex": "019a8f9000000018",
+        "leaf_hex": "608fa004040b8c25b9f0c028d4b70464aa778c1afab99428836326354e48aa84"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 126,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-deeply-nested",
+      "rule": "1b",
+      "note": "the stranger's statement with 2000 nested arrays under -70000 in its protected header: a form fault, so the tag is flagged malformed-entry; the signer read walks the header by extent and decodes only alg and kid, so nesting past any decoder's depth limit leaves the stranger named",
+      "cose_sign1_hex": "8459080ea4013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273d3a0001116f818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818100a05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841ff5587f35f9bbd1119e3d534c0efa745d0646ad5c2b4e3b110017f44f642be1b3c13b6f30af6178dfc77e6c8b13c900b903c8267ad3a8c6e4317f05200408b9000",
+      "anchored": {
+        "mmr_index": 53,
+        "idtimestamp_hex": "019a8f9000000019",
+        "leaf_hex": "a78617bb01933b6dc97df28681ae733f4e5746e05bd88bcc6e96b31e9266c01c"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 2110,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-duplicate-alg",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected header holds alg twice, -7 then KS256: a label twice is a form fault, so the tag is flagged malformed-entry, and the signer read does not choose between the two, so the tag is attributed to nobody; the row with KS256 first pins the other order",
+      "cose_sign1_hex": "84583aa40126013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c58413357155e10e4dab986811462ff013949b9527ff2e749c394f3b184b878979d3554ec71c6efb9e893cc132c60959a38be137636c6e751061290f741120905fcfd01",
+      "anchored": {
+        "mmr_index": 54,
+        "idtimestamp_hex": "019a8f900000001a",
+        "leaf_hex": "072a35bef908b7602fd4486159193b510dc8c48e189ccd346581189ff31ab11d"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 105,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": null
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-duplicate-alg-ks256-first",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected header holds alg twice, KS256 then -7: the mirror of the -7-then-KS256 row, so a read that keeps the first alg, or the last, names the stranger in one of the two; the tag is flagged malformed-entry, attributed to nobody",
+      "cose_sign1_hex": "84583aa4013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273d0126a05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841546d58ce1c5cb430e9e93e050a8aff2bfce1a2fcf92b327188e582eefc5a6ed20d43517500ae2a3b548df4e619ae5581c417371a29c74fd9b46e8c0d7095b0d400",
+      "anchored": {
+        "mmr_index": 56,
+        "idtimestamp_hex": "019a8f900000001b",
+        "leaf_hex": "78816e025574878882f10fb48ebc76460025a25c2abb8f0d063d0d3e6f78f5e9"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 105,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": null
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-duplicate-alg-same",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected header holds alg twice, KS256 both times, then kid: a repeated alg leaves the statement unattributed whether or not the values agree, so a read that refuses only conflicting repeats names the stranger; the tag is flagged malformed-entry, attributed to nobody",
+      "cose_sign1_hex": "84583ea4013a00010106013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841096b381cad08c185168377f19b7f53c397904a5e772f64f7c570a7925d3e4cea46eb11a984daa4141ca41ec94430f97a8571924c32013578337507230638550500",
+      "anchored": {
+        "mmr_index": 57,
+        "idtimestamp_hex": "019a8f900000001c",
+        "leaf_hex": "11d08118a4aefc13bec17a27caad0334b3f296b145e5938232d2df31b01b3186"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 109,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": null
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-duplicate-kid",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected header holds kid twice, the stranger's address both times: a read that ignores the repeat would name the stranger; a repeated kid is a form fault, the signer read does not choose, so the tag is flagged malformed-entry, attributed to nobody",
+      "cose_sign1_hex": "84584ea4013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273d0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841221ebbc694195d1ebe693e443959469242f5c5a313b0c006bfe63b67560db6fc2d3b5144f5c69413a820bddd42ef7dd31552180b2429590aebd089eb8b4e3c8901",
+      "anchored": {
+        "mmr_index": 63,
+        "idtimestamp_hex": "019a8f900000001d",
+        "leaf_hex": "a032a4c87246c391077ac53200ac57d2ddf9645dd689abf524e2e75d14c5dd57"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 125,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": null
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-tagged-alg-key",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected header holds alg KS256, then a second alg -7 under the tagged key c1 01: a tagged key is neither alg nor kid, so there is one alg and the tag is flagged malformed-entry, attributed to the stranger the signature recovers to",
+      "cose_sign1_hex": "84583ba4013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273dc10126a05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c584102da6629b308c24a658dde8a560847619f9c33723f129e20aa1f2743235ffc42469a40dcb1181ea7a23892761ab4c4030cb9c9e66541c7adb27a4174f6e458ef00",
+      "anchored": {
+        "mmr_index": 64,
+        "idtimestamp_hex": "019a8f900000001e",
+        "leaf_hex": "7c594a6bcbf96c23c8042c23b1f7c1ae26cbde5bf7c73b3203faf98499dad56d"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 106,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-duplicate-alg-long-head",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected header holds alg KS256, then KS256 again under the key written 18 01: a key counts by its argument at any head length, so alg is repeated, the tag is flagged malformed-entry, attributed to nobody",
+      "cose_sign1_hex": "84583fa4013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273d18013a00010106a05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c584101a9dd7686c2e3a92b0f8fc550eaed8d3a121a4af46d75a5a828cd1b845510c757f3a9514060648cfa178776ad7b9aa1d654d93781a9a85a8e762b661152af1200",
+      "anchored": {
+        "mmr_index": 66,
+        "idtimestamp_hex": "019a8f900000001f",
+        "leaf_hex": "c60c6c45530aedc58c41fc7c1f6e3a55feb95a1d9504aa35d967709f7166c89d"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 110,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": null
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-content-type-invalid-utf8",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected content type is a text string that is not UTF-8: a form fault, so the tag is flagged malformed-entry; a content type that does not decode is left out and does not unattribute the signer, so the tag is the stranger's",
+      "cose_sign1_hex": "845821a3013a000101060362fffe0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c584151bfb00de81284f8f31bfb2d7cebbcd4eb99b805b1722f5e8a353ccc362641603381d45aea6abf2d3b90bfcfc44e319761e84a34a8ad3e2640126d5e6fe984ef01",
+      "anchored": {
+        "mmr_index": 67,
+        "idtimestamp_hex": "019a8f9000000020",
+        "leaf_hex": "342283940b3069fa20061614b4b0b7208ed9a8d9be0243dfb57449abc79effb8"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 80,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-tagged-alg-value",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected alg is KS256 written under tag 1 (c1 <KS256>): the value of alg reads only as an untagged integer, so it is left out and the signer is nobody; admission accepts it, as a tagged alg is not -65800",
+      "cose_sign1_hex": "845839a301c13a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c584187be6faa0d4ec04f2bb527dafb71b85206f6c1450a7b212a3a98e38efa2f3c9e0d4481f1e9e53915e12016dfa2c4cf350b6e47c551b567b6aeab3a8bdcbf755a00",
+      "anchored": {
+        "mmr_index": 70,
+        "idtimestamp_hex": "019a8f9000000021",
+        "leaf_hex": "36fd0a168f4bcb49c83fc8964a8d488c6a017b9c28309e9bb935ea70a51f643c"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 104,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:outside-key-2",
+            "signer_hex": null
+          }
+        ],
+        "route": "accepted"
+      }
+    },
+    {
+      "name": "flag/tag-in-contract-signed-statement-tagged-kid",
+      "rule": "1b",
+      "note": "the contract's statement with its kid written under tag 1 (c1 54 <address>), and an attestation that binds that contract: the value of kid reads only as an untagged byte string, so the kid is left out and the signer is nobody, attestation or not",
+      "auditor": {
+        "chain_id": 84532,
+        "kid_has_code": true,
+        "registration_block": 123456,
+        "attestations": [
+          {
+            "chain_id": 84532,
+            "address_hex": "4412e41322104a9bbefe27682c9aa105917058fc",
+            "digest_hex": "58bbeea6abe61da25a8b3fd2a68519e657a4a3e33d0dd29e9c9b6d224bb7054c",
+            "block_number": 123456,
+            "signature_hash_hex": "bd1c76b6c7e30213db95a529d8b473cbde59a35de4e0015251719e428720478a",
+            "magic_hex": "1626ba7e"
+          }
+        ]
+      },
+      "cose_sign1_hex": "845839a3013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d04c1544412e41322104a9bbefe27682c9aa105917058fca05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c58416dda79bc72ee1a4b2a8dab9eeee13e239e2a69c973333445076d2b1c73d9b26951b7c5372a7b62088e54a431477b299bc4e106908f33d6d42e08961b44d33d9800",
+      "anchored": {
+        "mmr_index": 71,
+        "idtimestamp_hex": "019a8f9000000022",
+        "leaf_hex": "50b90139e9838ebf48125958e02520d99f2e8d334c8fec94a2818c9f169b9b07"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 104,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:outside-key-2",
+            "signer_hex": null
+          }
+        ],
+        "route": "accepted"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-alg-webauthn-under-tag-1",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected alg is -65800 written under tag 1: the value of alg reads only as an untagged integer, so it is not the WebAuthn algorithm and admission does not refuse it; the signer is nobody",
+      "cose_sign1_hex": "845839a301c13a000101070378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c584173d3cf52f91a7800d1238285c56a986cc4ac29cf23f88ab8aa94d7ace4dcfe274524e4e0fc05f788f06f71d0a31fa9fcb12bece51b556442b260088b62d7974000",
+      "anchored": {
+        "mmr_index": 73,
+        "idtimestamp_hex": "019a8f9000000023",
+        "leaf_hex": "139d0a698df3d845005d4f134deca537c83d4922f7c6c09793ac8c100d639182"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 104,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:outside-key-2",
+            "signer_hex": null
+          }
+        ],
+        "route": "accepted"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-alg-webauthn-under-tag-3",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected alg is -65800 written under tag 3: the value of alg reads only as an untagged integer, so it is not the WebAuthn algorithm and admission does not refuse it; the signer is nobody",
+      "cose_sign1_hex": "845839a301c33a000101070378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841ade36ac7f6447eb61beb02406ebe4d8535ba8549fc1954a465ed954a8d120192704dc248192f43b35295c8a2118b539ae7633c545d0356f13c84d823694edf5100",
+      "anchored": {
+        "mmr_index": 74,
+        "idtimestamp_hex": "019a8f9000000024",
+        "leaf_hex": "6d41ba84f6ea1a13906135c943578e11081d99d94a461a7eec9638cf1e09ea54"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 104,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:outside-key-2",
+            "signer_hex": null
+          }
+        ],
+        "route": "accepted"
+      }
+    },
+    {
+      "name": "flag/tag-in-statement-with-protected-entry-cut-short",
+      "rule": "1b",
+      "note": "the stranger's statement whose protected header ends in a label with no value, after alg and kid: an entry whose extent cannot be found leaves the signer read with nothing to attribute to, though alg and kid come before it, so the tag is flagged malformed-entry, attributed to nobody",
+      "cose_sign1_hex": "84583da4013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273d3a0001116fa05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841470494a9302f57220e42f6c73a88b647c5a9f48d28bf5b1ee88dab25ad5550a034b2c2050f7057e93b85560e6d447d35adf73191f9a7f176ef9783a9e5beaf5400",
+      "anchored": {
+        "mmr_index": 78,
+        "idtimestamp_hex": "019a8f9000000025",
+        "leaf_hex": "f40df454ed55bea45be84ffe8e37086dae7f3622197558bfbdf85dd574ff0213"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 108,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": null
+          }
+        ],
+        "route": "refused:protected_header_invalid"
+      }
+    },
+    {
+      "name": "flag/delegation-anchored-as-given-untagged",
+      "rule": "1b",
+      "note": "delegation/D_AB's bare bytes, without tag 18, anchored as given rather than through their data-hash form: a strict data-hash form begins 0xd2 0x84, so these bytes are not one, and the tag at key 2 is flagged malformed-entry, not well-formed; it sits in the signed payload, so it is attributed to agent A",
+      "cose_sign1_hex": "8458bda4013a0001010603782d6170706c69636174696f6e2f756e69766f636974792e657263373731302d64656c65676174696f6e2b63626f7204540facc02b54dc4666c395693a7aa5e572704452a20fa20178283066616363303262353464633436363663333935363933613761613565353732373034343532613202784065356233393561666362326132383430643962323363656163333162366331393165616663633564613161303835666464393830316232646565363434393763a0590249a80101025840b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c031a00014a340454db9b1e94b5b69df7e401ddbede43491141047db30586542d753dbb20855f1f37caa4b8d9d7ba7f9c41d0b45420e240252d8a590e8a1fe2cbbf64c755a1e4a8d25820e015b0314411883680b4cf4bcd420a322c0270c74968dc582ccca44b2d60ac968382546fff311c6ef3a201d71dab58d9d6ef25594299b258400000000000000000000000000fe4e9b43fe6ea92ab436d980f3711bb63bcc411000000000000000000000000000000003bf8c8a1c09495f9d13a8f6834f4feaf8254f100b0819427117ecf76ed94b358b1a5b5c6d2fc5834036cbd53842c5426634e7929541ec2318f3dcf7e00000000000000000000000000000000000000000000000000000000000f424082541046bb45c8d673d4ea75321280db34899413c0695820000000000000000000000000000000000000000000000000000000006b0e0e005820000000000000000000000000000000000000000000000000000000000000000158414066531b69a6e2a155c7bf7bd792a91536ca587c8fb2d767bdd3fa7b9ce45da8043863cb3465520b3e22f0c808dac08a1f3f85bbf4be18df61e029443569cc6f1b06582000000000000000000000000000000000b4de70cc0f9923afd18ebd81d62bc51f07020aa103782d4167656e74204220706179732074686520726567697374726174696f6e2066656573206f66206c6f67204c5f4258414e4c2b2f54c2f77a4db2c5bff2fe8187b9c2a09673c9f7e3a9ecdaf1569717bc747ee0ebd17410acbc06928b4338779dda90233bf61b5d520e085a70d829cf8f00",
+      "anchored": {
+        "mmr_index": 79,
+        "idtimestamp_hex": "019a8f9000000026",
+        "leaf_hex": "b7e2ccb49b7b5fb1fcea1cb16a744b268d78c1cf6ba94cfa005d227b15f92816"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 202,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "0facc02b54dc4666c395693a7aa5e572704452a2"
+          }
+        ],
+        "route": "accepted"
+      }
+    },
+    {
+      "name": "flag/delegation-anchored-as-given-tag18-long",
+      "rule": "1b",
+      "note": "delegation/D_AB's bytes led by tag 18 written 0xd8 0x12, anchored as given: not a strict data-hash form either, so the tag at key 2 is flagged malformed-entry, attributed to agent A",
+      "cose_sign1_hex": "d8128458bda4013a0001010603782d6170706c69636174696f6e2f756e69766f636974792e657263373731302d64656c65676174696f6e2b63626f7204540facc02b54dc4666c395693a7aa5e572704452a20fa20178283066616363303262353464633436363663333935363933613761613565353732373034343532613202784065356233393561666362326132383430643962323363656163333162366331393165616663633564613161303835666464393830316232646565363434393763a0590249a80101025840b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c031a00014a340454db9b1e94b5b69df7e401ddbede43491141047db30586542d753dbb20855f1f37caa4b8d9d7ba7f9c41d0b45420e240252d8a590e8a1fe2cbbf64c755a1e4a8d25820e015b0314411883680b4cf4bcd420a322c0270c74968dc582ccca44b2d60ac968382546fff311c6ef3a201d71dab58d9d6ef25594299b258400000000000000000000000000fe4e9b43fe6ea92ab436d980f3711bb63bcc411000000000000000000000000000000003bf8c8a1c09495f9d13a8f6834f4feaf8254f100b0819427117ecf76ed94b358b1a5b5c6d2fc5834036cbd53842c5426634e7929541ec2318f3dcf7e00000000000000000000000000000000000000000000000000000000000f424082541046bb45c8d673d4ea75321280db34899413c0695820000000000000000000000000000000000000000000000000000000006b0e0e005820000000000000000000000000000000000000000000000000000000000000000158414066531b69a6e2a155c7bf7bd792a91536ca587c8fb2d767bdd3fa7b9ce45da8043863cb3465520b3e22f0c808dac08a1f3f85bbf4be18df61e029443569cc6f1b06582000000000000000000000000000000000b4de70cc0f9923afd18ebd81d62bc51f07020aa103782d4167656e74204220706179732074686520726567697374726174696f6e2066656573206f66206c6f67204c5f4258414e4c2b2f54c2f77a4db2c5bff2fe8187b9c2a09673c9f7e3a9ecdaf1569717bc747ee0ebd17410acbc06928b4338779dda90233bf61b5d520e085a70d829cf8f00",
+      "anchored": {
+        "mmr_index": 81,
+        "idtimestamp_hex": "019a8f9000000027",
+        "leaf_hex": "ba732c37a3f11e32f6b7a02dc8386ec8e6ca1fda60433f87175fc28754485f00"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 204,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "0facc02b54dc4666c395693a7aa5e572704452a2"
+          }
+        ],
+        "route": "refused:envelope_not_shortest_form"
+      }
+    },
+    {
       "name": "flag/tag-in-non-cose-entry",
       "rule": "1b",
       "note": "bytes that are no COSE_Sign1 (a text string head, then TAG ‖ H(D_AB)), anchored as given: no elements can be located, yet PublishedEnforcer accepts them, so they publish D_AB, flagged malformed-entry and attributed to nobody",
       "cose_sign1_hex": "6e6f74206120434f53455f5369676e313a20b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
       "anchored": {
-        "mmr_index": 46,
-        "idtimestamp_hex": "019a8f9000000015",
-        "leaf_hex": "ad53a2f1dfcac4c90f28728c4fd755e5701569a227491e6f1b458897acc44614"
+        "mmr_index": 82,
+        "idtimestamp_hex": "019a8f9000000028",
+        "leaf_hex": "6a9b1aa9e484a8982ebfc1727c07796c7206a9c18a031d2918bd0b33e84e90e5"
       },
       "expect": {
         "publications": [

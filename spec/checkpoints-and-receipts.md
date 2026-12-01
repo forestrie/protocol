@@ -316,6 +316,12 @@ because they fail for different reasons and carry different trust:
 | **B** | Inclusion, via the `396` proof, against the signed peak | Pure computation over the receipt bytes |
 | **C** | Leaf binding — the leaf recomputed from the entry's digest, the position and the proof's ts-leaf-data equals the leaf the path starts from | Caller-supplied entry or grant context; the proof's ts-leaf-data |
 
+A receipt's ES256 signature must be low-s: `s ≤ n/2`, with `n` the P-256
+group order. A verifier refuses the high-s twin of a valid receipt signature
+with `signature_malleable`, because a relayer can make the twin from any
+signature and so append a receipt that changes how many receipts verify
+(the rule is [ADR-0045](../adr/adr-0045-receipt-verify-offline-contract.md#amendment--2026-11-10-low-s-on-ks256) (amendment of 2026-11-10); [ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md) sets the count it would change).
+
 Receipts are signed only by ES256 keys. A root, though, may be ES256 (64-byte
 `x‖y`) or KS256 (a 20-byte EVM address). Under a KS256 root, layer A goes
 through the label-`1000` certificate, whose protected `alg` must be KS256
@@ -358,9 +364,13 @@ amendment of 2026-10-18):
 A known log key may be a 20-byte KS256 address. As for an ES256 known key, it
 asserts, and does not prove, that the key belongs to the log. KS256 roots come
 only from genesis, a known log key, or an attestation, and never from a
-coordinator's public root. A KS256 signature checked by recovering the signer
-must be low-s (s ≤ n/2), as an ES256 signature must; a verifier rejects the
-high-s twin of a valid signature. A contract root's signature goes to its
+coordinator's public root. A receipt's KS256 signature, checked by recovering
+the signer, must be low-s (s ≤ n/2), as a receipt's ES256 signature must; a
+grant owner's signature, of either algorithm, is not held to it
+([log-authority-and-grants.md](./log-authority-and-grants.md) §2). A verifier
+rejects the high-s twin of a valid receipt signature with
+`signature_malleable`, so a relayer cannot append a receipt's twin to change
+how many receipts verify ([ADR-0045](../adr/adr-0045-receipt-verify-offline-contract.md#amendment--2026-11-10-low-s-on-ks256) (amendment of 2026-11-10); [ADR-0074](../adr/adr-0074-strict-statement-protected-headers-and-the-scope-of-low-s.md) D2 scopes it to the signatures a receipt verifier checks). A contract root's signature goes to its
 ERC-1271 check unchanged, because the format of that signature belongs to the
 contract.
 
@@ -467,7 +477,7 @@ the rule is stated (§1.3 and §4 above).
 | `crit_invalid` | `crit` is not a non-empty array of labels that are all present in the protected header. Checked before support (§1.3) |
 | `crit_unsupported` | `crit` lists a label, present in the header, that the verifier does not implement (§1.3) |
 | `signature_invalid` | The signature does not verify over the peak the proof and the entry imply (tampered ts-leaf-data, or another entry), or a Forestrie-Grant's owner signature does not verify over its payload (§4, layer A) |
-| `signature_malleable` | A receipt, or a Forestrie-Grant's owner signature, carries the high-s twin (`s` above n/2) of an ES256 signature. It verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify (§1.3, §4; ADR-0073) |
+| `signature_malleable` | A receipt carries the high-s twin (`s` above n/2) of an ES256 signature, or of a KS256 signature checked by recovery. It verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify (§4, layer A; ADR-0045, amendment of 2026-11-10). A grant owner's signature is not held to it |
 | `signed_size_missing`, `signed_size_mismatch` | The protected header has no `tree-size-2`, or its `tree-size-2` is not the size the proofs reach; for a relayed chain, not the last step's (§1.2, §1.3) |
 | `chain_not_contiguous` | A relayed step's `tree-size-1` is not the previous step's `tree-size-2`, or the first step's is not the verifier's trusted base (§1.2) |
 | `shortest_form`, `key_order`, `duplicate_key`, `trailing_bytes`, `truncated`, `key_beyond_int64`, `invalid_utf8`, `indefinite_length`, `malformed` | A protected header, or an item under an unread label, breaks the deterministic-encoding rules of §1.3 (a head not in shortest form, keys not in bytewise order, a duplicate key, bytes left over or missing, an integer label outside int64, invalid UTF-8, an indefinite length, any other fault) |

@@ -1548,6 +1548,32 @@ def check_delegated_spend_statements() -> int:
     return bad
 
 
+def check_auditor_tables() -> int:
+    """The auditor tables in spec/delegated-spend-statements.md section 8.2 and vectors/README.md say, per
+    vector, whether a signer is named; each row that names a vector with publications must agree with the
+    fixture on that: "no signer" (or "nobody") exactly when the publication's signer_hex is null."""
+    name = "erc7710-statements.json"
+    cases = {c["name"]: c for c in load(name)["audit_cases"]}
+    bad = 0
+    for doc in ("spec/delegated-spend-statements.md", "vectors/README.md"):
+        with open(os.path.join(ROOT, doc), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        for line in lines:
+            row = re.match(r"^\| `([^`]+)` \|(.*)$", line)
+            case = cases.get(row.group(1)) if row else None
+            if not case or not case["expect"]["publications"]:
+                continue
+            nameless = {p["signer_hex"] is None for p in case["expect"]["publications"]}
+            if len(nameless) != 1:
+                continue
+            says = re.search(r"no signer|nobody", row.group(2)) is not None
+            if says != nameless.pop():
+                print(f"{doc}: the row for {row.group(1)!r} {'says' if says else 'does not say'} no signer, "
+                      f"and {name} {'names' if says else 'names no'} one")
+                bad += 1
+    return bad
+
+
 # The payment nonce (spec/payment-nonce-and-binding.md section 2).
 PAYMENT_NONCE_TAG = b"univocity/payment-nonce/v1"
 PAYMENT_KINDS = {"grant": 1, "onboarding": 2, "credits": 3}
@@ -3056,7 +3082,7 @@ def main() -> int:
     if sys.argv[1:] == ["--self-test"]:
         return self_test()
     bad = check_leaf_vectors() + check_grant_vectors() + check_voucher_vector() + check_ks256_low_s_vector()
-    bad += check_delegated_spend_statements() + check_payment_nonce() + check_leaf_salt()
+    bad += check_delegated_spend_statements() + check_auditor_tables() + check_payment_nonce() + check_leaf_salt()
     bad += check_known_answers() + check_kat39() + check_mmr_profile_01()
     if os.path.exists(os.path.join(FIXTURES, "grant_vectors_negative.json")):
         bad += check_negative_vectors()

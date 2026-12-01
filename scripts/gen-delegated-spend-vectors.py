@@ -640,8 +640,8 @@ def statements_fixture():
                 "signer_hex": key.address.hex() if key else None}
 
     def unpublished(reason, route):
-        """An auditor refuses the bytes: a fault that survives into the data-hash form, or a form that
-        reproduces no anchored leaf. It publishes nothing."""
+        """An auditor refuses the bytes: it cannot locate the four COSE_Sign1 elements, or their data-hash
+        form reproduces no anchored leaf. It publishes nothing."""
         return {"refused": reason, "publications": [], "route": route}
 
     # The entry each case is judged against, as PublishedEnforcer judges one: its node index, idtimestamp
@@ -754,10 +754,12 @@ def statements_fixture():
                     "route": "accepted"}},
         {"name": "flag/tag-in-another-statement-type-chunked-payload", "rule": "1b",
          "note": "the stranger's statement with its payload written as an indefinite-length byte string of two "
-                 "chunks: the chunks survive into the data-hash form, so an auditor refuses the bytes and they "
-                 "publish nothing, against the leaf they would have anchored",
+                 "chunks: admission refuses it, but were it anchored, the chunks would survive into its data-hash "
+                 "form, and PublishedEnforcer proves the tag's presence, not the form, so it publishes D_AB, "
+                 "flagged malformed-entry and attributed to the stranger, as the tag sits in the signed payload",
          "cose_sign1_hex": other_chunked.hex(), "anchored": anchored(other_chunked),
-         "expect": unpublished("envelope_not_shortest_form", "refused:envelope_not_shortest_form")},
+         "expect": {"publications": [pub(other_chunked, D_AB.struct_hash, "flag:malformed-entry", stranger)],
+                    "route": "refused:envelope_not_shortest_form"}},
         {"name": "flag/tag-in-another-statement-type-high-s", "rule": "1b",
          "note": "the stranger's statement with its KS256 signature malleated to (r, n - s, recid ^ 1): it is "
                  "not low-s, so no verifier accepts it, but it still proves the stranger's key signed these "
@@ -820,11 +822,13 @@ def statements_fixture():
          "expect": {"publications": [pub(other_split, split_hash, "flag:outside-key-2", stranger)],
                     "route": "accepted"}},
         {"name": "flag/tag-in-statement-with-protected-not-a-map", "rule": "1b",
-         "note": "a statement whose protected header is the integer 5, not a map: the protected header survives "
-                 "into the data-hash form, so an auditor refuses the bytes and they publish nothing, and the "
-                 "route refuses it for the same reason; neither fails on the entry",
+         "note": "a statement whose protected header is the integer 5, not a map: the route refuses it, but were "
+                 "it anchored, the header would survive into its data-hash form, and PublishedEnforcer proves the "
+                 "tag's presence, not the form, so it publishes D_AB, flagged malformed-entry; with no map there "
+                 "is no algorithm or kid to name a signer, so it is attributed to nobody; neither fails on the entry",
          "cose_sign1_hex": not_a_map.hex(), "anchored": anchored(not_a_map),
-         "expect": unpublished("protected_header_invalid", "refused:protected_header_invalid")},
+         "expect": {"publications": [pub(not_a_map, D_AB.struct_hash, "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
         {"name": "flag/tag-in-unanchored-statement", "rule": "1b",
          "note": "a stranger's statement quoting TAG ‖ H(D_AB) that was never registered, judged against the "
                  "stranger's anchored entry (flag/tag-in-another-statement-type's node index, idtimestamp and "
@@ -854,11 +858,12 @@ def statements_fixture():
             "cose_sign1": "attached payload, empty unprotected header except in the refuse cases; untagged, or a "
                           "single leading tag 18 (0xd2) in the -tag18 vectors; both forms give one data-hash (ADR-0072 D2)",
             "audit": "an auditor judges an anchored entry, as PublishedEnforcer does: it rebuilds the data-hash form "
-                     "(0xd2 0x84, protected, 0xa0, payload, signature) from the four COSE_Sign1 elements, refusing "
-                     "only faults that survive into it; requires the leaf built from anchored.mmr_index, "
-                     "anchored.idtimestamp_hex and the entry-digest to be anchored.leaf_hex; then byte-searches the "
-                     "form for TAG ‖ H. A refusal publishes nothing and the case gives refused. Each publication's "
-                     "offset is into the data-hash form",
+                     "(0xd2 0x84, protected, 0xa0, payload, signature) from the four COSE_Sign1 elements as written; "
+                     "requires the leaf built from anchored.mmr_index, anchored.idtimestamp_hex and the entry-digest "
+                     "to be anchored.leaf_hex; then byte-searches the form for TAG ‖ H. It refuses only bytes whose "
+                     "elements it cannot locate and bytes that reproduce no anchored leaf; a refusal publishes "
+                     "nothing and the case gives refused. A form fault that survives into the data-hash form flags "
+                     "every publication malformed-entry. Each publication's offset is into the data-hash form",
             "test_key": "private_key_d_hex is keccak256 of the label, reduced mod n; a test scalar, never a "
                         "deployed key",
             "account": "address_hex is the low 20 bytes of keccak256 of the label; nobody holds its key",

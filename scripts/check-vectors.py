@@ -998,58 +998,59 @@ def statement_type_of(sign1):
     return next((t for t, c in CONTENT_TYPES.items() if c == cty), None)
 
 
-def audit_data_hash_form(statement: bytes) -> bytes:
-    """The data-hash form (ADR-0072 D2) of a statement's four COSE_Sign1 elements, as an auditor
-    rebuilds it. It refuses, with D2's reasons, only faults that survive into the form: an element
-    head that is not shortest or is indefinite (a chunked byte string), an element of the wrong type,
-    a protected header that is not well-formed CBOR or not a map. What the form normalises does not
-    stop it: leading tags, the outer array's head or indefinite length, the unprotected header,
-    elements after the fourth, and bytes after the array."""
+def audit_data_hash_form(statement: bytes) -> tuple:
+    """The data-hash form (ADR-0072 D2) of a statement's four COSE_Sign1 elements as written, as an
+    auditor rebuilds it, and the form fault it keeps, if any. It locates the elements leniently:
+    leading tags, the outer array's head or indefinite length, the unprotected header, elements after
+    the fourth and bytes after the array do not survive into the form. It refuses only bytes in which
+    it cannot locate the four elements. A fault that survives into the form (an element head that is
+    not shortest or is indefinite, as a chunked byte string's is, an element of the wrong type, a
+    protected header that is not well-formed CBOR, not a map or with duplicate labels) is returned with
+    D2's reason, for the auditor to flag, since PublishedEnforcer proves presence, not form."""
     try:
         major, n, off = _lenient_head(statement, 0)
         while major == 6:
             major, n, off = _lenient_head(statement, off)
         if major != 4 or (n is not None and n < 4):
-            raise Refused("envelope_malformed", "not an array of four or more elements")
+            raise ValueError("not an array of four or more elements")
         items = []
         for element in ("protected", "unprotected", "payload", "signature"):
             if n is None and statement[off:off + 1] == b"\xff":
-                raise Refused("envelope_malformed", "fewer than four elements")
-            if element == "unprotected":
-                off = _lenient_item(statement, off)[1]
-                continue
-            start = off
-            major, aux, length, off = _envelope_head(statement, off)
-            if element == "payload" and (major, aux) == (7, 22):
-                pass
-            elif major != 2:
-                raise Refused("envelope_malformed", f"the {element} is not a byte string")
-            elif off + length > len(statement):
-                raise Refused("envelope_malformed", "truncated")
-            else:
-                off += length
-            items.append(bytes(statement[start:off]))
+                raise ValueError("fewer than four elements")
+            start, off = off, _lenient_item(statement, off)[1]
+            if element != "unprotected":
+                items.append(bytes(statement[start:off]))
     except (ValueError, IndexError, UnicodeDecodeError, RecursionError) as e:
-        if isinstance(e, Refused):
-            raise
-        raise Refused("envelope_malformed", str(e)) from None
+        raise Refused("elements_not_located", str(e)) from None
     protected, payload, signature = items
-    _submitted_protected(protected[len(protected) - _bstr_len(protected):])
-    return b"\xd2\x84" + protected + b"\xa0" + payload + signature
+    fault = None
+    try:
+        for element, item in (("protected", protected), ("payload", payload), ("signature", signature)):
+            major, aux, length, end = _envelope_head(item, 0)
+            if element == "payload" and (major, aux) == (7, 22):
+                continue
+            if major != 2:
+                raise Refused("envelope_malformed", f"the {element} is not a byte string")
+        _submitted_protected(protected[len(protected) - _bstr_len(protected):])
+    except Refused as e:
+        fault = e.reason
+    return b"\xd2\x84" + protected + b"\xa0" + payload + signature, fault
 
 
 def audit_publications(statement: bytes, anchored: dict, auditor=None) -> dict:
     """What an auditor finds in an anchored entry, judged exactly as PublishedEnforcer judges one. It
     rebuilds the statement's data-hash form (audit_data_hash_form), then requires the leaf built from
     the entry's node index, its idtimestamp and the form's SHA-256 to be the leaf anchored at that
-    position (`anchored`: mmr_index, idtimestamp_hex, leaf_hex). Bytes it refuses, or that reproduce
-    no anchored leaf, publish nothing, and the result gives the reason. Otherwise every TAG ‖ H in the
-    form publishes H, at its offset there, so nothing in the unprotected header publishes. Only
-    TAG ‖ H at key 2 of a delegation statement whose hop hashes to H is well formed; anything else is
-    flagged. `auditor` is what the auditor read from the chain: kid_has_code, chain_id and the
+    position (`anchored`: mmr_index, idtimestamp_hex, leaf_hex). Bytes whose elements it cannot
+    locate, or that reproduce no anchored leaf, publish nothing, and the result gives the reason.
+    Otherwise every TAG ‖ H in the form publishes H, at its offset there, so nothing in the
+    unprotected header publishes. In a form that keeps a form fault, every publication is flagged
+    malformed-entry. Otherwise only TAG ‖ H at key 2 of a delegation statement whose hop hashes to H
+    is well formed, and anything else is flagged. A publication is attributed to the signer when a
+    lenient read of the elements places it inside a signed range, otherwise to nobody. `auditor` is what the auditor read from the chain: kid_has_code, chain_id and the
     ERC-1271 attestations it holds (none by default, and a kid without code)."""
     try:
-        hashed = audit_data_hash_form(statement)
+        hashed, fault = audit_data_hash_form(statement)
     except Refused as e:
         return {"refused": e.reason, "publications": []}
     ts_leaf_data = forestrie_ts_leaf_data(bytes.fromhex(anchored["idtimestamp_hex"]))
@@ -1080,7 +1081,9 @@ def audit_publications(statement: bytes, anchored: dict, auditor=None) -> dict:
         pass
     out = []
     for off, h in found:
-        if off != anchor_offset:
+        if fault:
+            verdict = "flag:malformed-entry"
+        elif off != anchor_offset:
             verdict = "flag:outside-key-2"
         elif h != struct_hash:
             verdict = "flag:hash-mismatch"
@@ -2683,10 +2686,14 @@ SELF_TEST_MUTATIONS = [
      lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-reencoded")["expect"],
                     refused="envelope_not_shortest_form", publications=[])),
     ("erc7710-statements.json", "a refusal reason swapped",
-     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-chunked-payload")["expect"],
-                    refused="protected_header_invalid")),
-    ("erc7710-statements.json", "a protected header that is not a map admitted",
-     lambda v: _named(v["audit_cases"], "flag/tag-in-statement-with-protected-not-a-map")["expect"].pop("refused")),
+     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-unanchored-statement")["expect"],
+                    refused="elements_not_located")),
+    ("erc7710-statements.json", "an anchored entry with a form fault refused, as admission refuses it",
+     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-statement-with-protected-not-a-map")["expect"],
+                    refused="protected_header_invalid", publications=[])),
+    ("erc7710-statements.json", "a chunked payload's publication not flagged malformed-entry",
+     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-chunked-payload")["expect"]["publications"][0],
+                    verdict="flag:outside-key-2")),
     ("erc7710-statements.json", "an entry judged against another entry's leaf",
      lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type")["anchored"],
                     leaf_hex=_named(v["audit_cases"], "well-formed/D_AB")["anchored"]["leaf_hex"])),

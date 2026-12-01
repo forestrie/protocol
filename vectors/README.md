@@ -378,26 +378,29 @@ the `leaf_hex` anchored there), and what an auditor finds. The auditor
 judges an anchored entry exactly as the on-chain publication check
 (`PublishedEnforcer`) does. It rebuilds the data-hash form (`0xd2 0x84`,
 the protected header, `a0`, the payload and the signature: ADR-0072 D2)
-from the statement's four COSE_Sign1 elements, refusing only faults that
-survive into that form: an element head that is not shortest or is
-indefinite (a chunked byte string), an element of the wrong type, or a
-protected header that is not well-formed CBOR or not a map. Faults the
-form normalises do not stop it: the outer array's head, a tag-18 form, an
-indefinite outer array, an unprotected header that is not a map, and
-elements after the fourth. It then builds the leaf from `mmr_index`, the
-idtimestamp and the entry-digest, and requires it to be `leaf_hex`. Last,
-it byte-searches the form for `DELEGATION_TAG ‖ H`. Bytes it refuses, or
-that reproduce no anchored leaf, publish nothing, and the case gives
-`refused` (`envelope_not_shortest_form`, `envelope_malformed` or
-`protected_header_invalid`, as in `mmr-profile-01.json`, or
-`not_anchored`). So a tag only in the unprotected header publishes
+from the statement's four COSE_Sign1 elements as written; the outer
+array's head, a tag-18 form, an indefinite outer array, the unprotected
+header and elements after the fourth do not survive into it. It then
+builds the leaf from `mmr_index`, the idtimestamp and the entry-digest,
+and requires it to be `leaf_hex`. Last, it byte-searches the form for
+`DELEGATION_TAG ‖ H`. It refuses only bytes in which it cannot locate the
+four elements (`elements_not_located`) and bytes that reproduce no
+anchored leaf (`not_anchored`); a refused case gives `refused` and
+publishes nothing. An anchored entry whose data-hash form keeps a form
+fault (an element head that is not shortest or is indefinite, as a chunked
+byte string's is, an element of the wrong type, or a protected header that
+is not well-formed CBOR, not a map or with duplicate labels) still
+publishes every `DELEGATION_TAG ‖ H` in it, because `PublishedEnforcer`
+proves presence, not form: each such publication is
+`flag:malformed-entry`. So a tag only in the unprotected header publishes
 nothing, and a statement and its tag-18 form publish at one offset, in
 one entry. Each publication gives the offset of `DELEGATION_TAG` in the
-data-hash form, the hash `H` after it, the verdict and the signer the
-statement's signature recovers to, or `null` when the tag sits outside the
-protected header and the payload, which the
-signature does not cover. A case may
-also give `auditor`, what the auditor read from the chain: `kid_has_code`,
+data-hash form, the hash `H` after it, the verdict and its signer: the
+signer the statement's signature recovers to when a lenient read of the
+elements places the tag inside a range the signature covers (the protected
+header and the payload), otherwise `null`, as it is when the tag sits
+outside those ranges or the protected header names no algorithm or kid. A
+case may also give `auditor`, what the auditor read from the chain: `kid_has_code`,
 `chain_id` and the ERC-1271 `attestations` it holds (an attestation binds
 `address_hex`, `digest_hex`, `signature_hash_hex`, `magic_hex` and the
 `block_number` it was read at, which must equal the auditor's
@@ -422,14 +425,14 @@ is `accepted`.
 | `flag/tag-in-another-statement-type-tag18-long` | `H(D_AB)` in the signed payload of the stranger's statement, led by tag 18 as `0xd8 0x12` | `flag:outside-key-2` attributed to the stranger; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-another-statement-type-indefinite-array` | `H(D_AB)` in the signed payload of the stranger's statement, its outer array indefinite-length | `flag:outside-key-2` attributed to the stranger; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-another-statement-type-unprotected-simple` | `H(D_AB)` in the signed payload of the stranger's statement, with `{-70000: true}` in the unprotected header, which the envelope admits | `flag:outside-key-2` attributed to the stranger, at the offset of `flag/tag-in-another-statement-type`, and the route accepts it |
-| `flag/tag-in-another-statement-type-chunked-payload` | `H(D_AB)` in the stranger's statement, its payload an indefinite-length byte string of two chunks | nothing published, as the chunks survive into the data-hash form, and the route refuses it: `envelope_not_shortest_form` |
+| `flag/tag-in-another-statement-type-chunked-payload` | `H(D_AB)` in the stranger's statement, its payload an indefinite-length byte string of two chunks | `flag:malformed-entry` attributed to the stranger, as the chunks survive into the data-hash form; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-another-statement-type-high-s` | `H(D_AB)` in the signed payload of the stranger's statement, its KS256 signature malleated to high s | `flag:outside-key-2` attributed to the stranger, and the route accepts it: the envelope admits it, as it checks no signature, and it is of another content type |
 | `flag/tag-in-another-statement-type-v27`, `-v28` | `H(D_AB)` in the signed payload of the stranger's statement, its signature's last byte 27, and another with 28 | `flag:outside-key-2` attributed to the stranger, and the route accepts it |
 | `flag/tag-in-contract-signed-statement-attested` | `H(D_AB)` in a statement whose kid is a contract, signed with an owner's key; the case's `auditor` holds `kid_has_code` and an ERC-1271 attestation | `flag:outside-key-2` attributed to the contract, not to the owner the signature recovers to |
 | `flag/tag-in-contract-signed-statement-unattested` | the same, the `auditor` holding no attestation | `flag:outside-key-2` with no signer |
 | `flag/tag-in-another-statement-type-unprotected-not-a-map` | `H(D_AB)` in the stranger's statement, its unprotected header the integer `0` | `flag:outside-key-2` attributed to the stranger; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-another-statement-type-24-element-array` | `H(D_AB)` in the stranger's statement, in an outer array of 24 elements | `flag:outside-key-2` attributed to the stranger; the route refuses it: `envelope_malformed` |
-| `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)` in the payload of a statement whose protected header is the integer `5` | nothing published, and the route refuses it: `protected_header_invalid`; neither crashes |
+| `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)` in the payload of a statement whose protected header is the integer `5` | `flag:malformed-entry` with no signer, as the header survives into the data-hash form and names no signer; the route refuses it: `protected_header_invalid`; neither crashes |
 | `refuse/revocation-with-tag` | `H(D_AB)`, in a revocation statement's unprotected header | nothing published; the route refuses it |
 | `well-formed/D_AB-tag18` | `H(D_AB)`, in a tag-18 delegation statement | `well-formed`, at the offset of `well-formed/D_AB` |
 | `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header | nothing published; the route refuses it |

@@ -19,7 +19,7 @@
     "delegation_signature": "65 bytes r || s || v, v 27 or 28, low s, over the typed-data digest",
     "statement_signature": "KS256: 65 bytes r || s || v, v the recovery id 0 or 1 (an auditor also accepts 27 or 28), low s",
     "cose_sign1": "attached payload, empty unprotected header except in the refuse cases; untagged, or a single leading tag 18 (0xd2) in the -tag18 vectors; both forms give one data-hash (ADR-0072 D2)",
-    "audit": "an auditor judges an anchored entry, as PublishedEnforcer does: it rebuilds the data-hash form (0xd2 0x84, protected, 0xa0, payload, signature) from the four COSE_Sign1 elements, refusing only faults that survive into it; requires the leaf built from anchored.mmr_index, anchored.idtimestamp_hex and the entry-digest to be anchored.leaf_hex; then byte-searches the form for TAG ‖ H. A refusal publishes nothing and the case gives refused. Each publication's offset is into the data-hash form",
+    "audit": "an auditor judges an anchored entry, as PublishedEnforcer does: it rebuilds the data-hash form (0xd2 0x84, protected, 0xa0, payload, signature) from the four COSE_Sign1 elements as written; requires the leaf built from anchored.mmr_index, anchored.idtimestamp_hex and the entry-digest to be anchored.leaf_hex; then byte-searches the form for TAG ‖ H. It refuses only bytes whose elements it cannot locate and bytes that reproduce no anchored leaf; a refusal publishes nothing and the case gives refused. A form fault that survives into the data-hash form flags every publication malformed-entry. Each publication's offset is into the data-hash form",
     "test_key": "private_key_d_hex is keccak256 of the label, reduced mod n; a test scalar, never a deployed key",
     "account": "address_hex is the low 20 bytes of keccak256 of the label; nobody holds its key",
     "intent_document": "{\"natural_language_description\":\"Pay registration fees and buy research for the household accounts project\",\"intent_expiry\":\"2027-01-01T00:00:00Z\",\"requires_refundability\":true}"
@@ -917,7 +917,7 @@
     {
       "name": "flag/tag-in-another-statement-type-chunked-payload",
       "rule": "1b",
-      "note": "the stranger's statement with its payload written as an indefinite-length byte string of two chunks: the chunks survive into the data-hash form, so an auditor refuses the bytes and they publish nothing, against the leaf they would have anchored",
+      "note": "the stranger's statement with its payload written as an indefinite-length byte string of two chunks: admission refuses it, but were it anchored, the chunks would survive into its data-hash form, and PublishedEnforcer proves the tag's presence, not the form, so it publishes D_AB, flagged malformed-entry and attributed to the stranger, as the tag sits in the signed payload",
       "cose_sign1_hex": "845838a3013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273da05f5825612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f745843657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497cff5841a7e061cea2001fe91d5e8821ef01e4f149ad1e4a4c9afeee2b4f96bb8692bce724b565e5e5120ab79f603fe3b65847d36dd2e01157ca08015384545c5ebe350900",
       "anchored": {
         "mmr_index": 19,
@@ -925,8 +925,14 @@
         "leaf_hex": "406942c635ed59a36f7a7248ee71c62aa047222300f3a7cb210224bb91447b76"
       },
       "expect": {
-        "refused": "envelope_not_shortest_form",
-        "publications": [],
+        "publications": [
+          {
+            "offset": 106,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          }
+        ],
         "route": "refused:envelope_not_shortest_form"
       }
     },
@@ -1167,7 +1173,7 @@
     {
       "name": "flag/tag-in-statement-with-protected-not-a-map",
       "rule": "1b",
-      "note": "a statement whose protected header is the integer 5, not a map: the protected header survives into the data-hash form, so an auditor refuses the bytes and they publish nothing, and the route refuses it for the same reason; neither fails on the entry",
+      "note": "a statement whose protected header is the integer 5, not a map: the route refuses it, but were it anchored, the header would survive into its data-hash form, and PublishedEnforcer proves the tag's presence, not the form, so it publishes D_AB, flagged malformed-entry; with no map there is no algorithm or kid to name a signer, so it is attributed to nobody; neither fails on the entry",
       "cose_sign1_hex": "844105a05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c584193d362711ee2f6b15c8c51eb263ebde01867d08210688ccf192c89378eaffa1a272a230f9ecea361401d0a583373d29cdf38ed463213f699c183cffc2215210b01",
       "anchored": {
         "mmr_index": 32,
@@ -1175,8 +1181,14 @@
         "leaf_hex": "78ef9c400e804b781734e91303acafb4aa5319670e75e73693ff4e010818eef5"
       },
       "expect": {
-        "refused": "protected_header_invalid",
-        "publications": [],
+        "publications": [
+          {
+            "offset": 47,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": null
+          }
+        ],
         "route": "refused:protected_header_invalid"
       }
     },

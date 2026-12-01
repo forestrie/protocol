@@ -452,6 +452,24 @@
       "note": "the same with 17 levels, the 0 at depth 17"
     },
     {
+      "name": "accept/protected-text-label",
+      "statement_hex": "845818a3012604502e84ff5d1dacc5b30127287b10d7733f617801a04b6c6f6720656e74727920315840fda29626271802163dc99cd9f23ea7af543bc2b385824efb81d2e39d0a75d7367b3f9030b5fac71b68521bb131fd0d6ed1d43b62e86dea7637d5659bff31db66",
+      "expect": {
+        "result": "accept",
+        "entry_digest_hex": "1e601357968f99229ac0ad1cc4edb06f24babd66e61e0268b2ec422b8c9c3569"
+      },
+      "note": "a label that is the text string \"x\", with the integer 1 as its value: labels are integers or text strings, so a valid text label is admitted"
+    },
+    {
+      "name": "accept/protected-chunked-text-label",
+      "statement_hex": "84581da3012604502e84ff5d1dacc5b30127287b10d7733f7f62c3a96161ff01a04b6c6f6720656e7472792031584084e0df6cb643dcb8375ef1af3f9af5807956db9e201c214c76c9c91814fa364b75d0a5fe84283758f3d64651abb39065e8ee3a04cb2c6edcc0d8e4e14d7c9529",
+      "expect": {
+        "result": "accept",
+        "entry_digest_hex": "908146640443e3c738b31a77e36db0de1776b112277296aabce55f3391793584"
+      },
+      "note": "a label that is an indefinite-length text string of two chunks, c3 a9 and a, each valid UTF-8 on its own: admitted, so refusing every text label or every chunked string fails here"
+    },
+    {
       "name": "reject/protected-text-label-invalid-utf8",
       "statement_hex": "845819a3012604502e84ff5d1dacc5b30127287b10d7733f62fffe01a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
       "expect": {

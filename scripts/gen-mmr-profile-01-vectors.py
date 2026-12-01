@@ -181,6 +181,8 @@ def statements():
 
     s_depth16_mixed = sign1(with_label(b"\x3a\x00\x01\x11\x6f", mixed(16)), b"log entry 1", SIGNER)
     s_depth16 = sign1(with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 16 + b"\x00"), b"log entry 1", SIGNER)
+    s_text_label = sign1(with_label(b"\x61\x78", b"\x01"), b"log entry 1", SIGNER)
+    s_chunked_label = sign1(with_label(b"\x7f\x62\xc3\xa9\x61\x61\xff", b"\x01"), b"log entry 1", SIGNER)
     rows = [
         ("accept/untagged", s, accept(entry_digest_hex=digest), "the statement as most clients submit it"),
         ("accept/tagged", TAG18 + s, accept(entry_digest_hex=digest),
@@ -252,6 +254,14 @@ def statements():
         ("reject/protected-nesting-17-mixed", b"\x84" + bstr_raw(with_label(b"\x3a\x00\x01\x11\x6f", mixed(17)))
          + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"),
          "the same with 17 levels, the 0 at depth 17"),
+        ("accept/protected-text-label", s_text_label,
+         accept(entry_digest_hex=hashlib.sha256(TAG18 + s_text_label).hexdigest()),
+         "a label that is the text string \"x\", with the integer 1 as its value: labels are integers or text "
+         "strings, so a valid text label is admitted"),
+        ("accept/protected-chunked-text-label", s_chunked_label,
+         accept(entry_digest_hex=hashlib.sha256(TAG18 + s_chunked_label).hexdigest()),
+         "a label that is an indefinite-length text string of two chunks, c3 a9 and a, each valid UTF-8 on its "
+         "own: admitted, so refusing every text label or every chunked string fails here"),
         ("reject/protected-text-label-invalid-utf8", b"\x84" + bstr_raw(with_label(b"\x62\xff\xfe", b"\x01")) + b"\xa0"
          + payload_item + sig_item, reject("protected_header_invalid"),
          "a label that is a text string not valid UTF-8: the check holds for a label, not only for a value"),

@@ -444,6 +444,13 @@ def fixture():
          "accepts it"),
         ("reject/short-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1][:31]]), reject("receipt_malformed"),
          "a 31-byte path element"),
+        ("reject/long-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1] + b"\x00"]),
+         reject("receipt_malformed"),
+         "a 33-byte path element: a node is hashed with its sibling unframed, BE8(pos) ‖ left ‖ right, so a "
+         "33-byte sibling beside a 31-byte value could re-split an honest parent's preimage; a path element is "
+         "exactly 32 bytes, so a verifier that refuses only short elements is not enough"),
+        ("reject/empty-path-element", entry_ref(s3), mint(3, path=[path3[0], b""]), reject("receipt_malformed"),
+         "a 0-byte path element"),
         ("reject/high-s", entry_ref(s3), mint(3, sig=high_s(peak_sigs[6])), reject("signature_malleable"),
          "the receipt for index 3 with its signature's high-s twin (r, n - s): it verifies as ECDSA, and a "
          "verifier must refuse it (checkpoint-receipt-format.md: s <= n/2)"),

@@ -451,7 +451,13 @@ the protected header is not a byte string holding a map. The signer read is
 decode-free like the lenient read: it walks the map's entries by extent and
 decodes only the values of labels 1, 3 and 4 (`kid` only for a `kid`
 with code), and a value that does not decode is left out, so text, labels
-or nesting elsewhere in the header do not unattribute a statement. A
+or nesting elsewhere in the header do not unattribute a statement. `alg`
+and `kid` are the keys of major type 0 whose argument, at any head length,
+is 1 or 4 (`18 01` is `alg`), and a tagged key (`c1 01`) is neither. The
+value of `alg` or `kid` decodes only as an untagged item of its type, so a
+tagged value is left out. A repeated `alg` or `kid`, or an entry whose
+extent cannot be found (even after `alg` and `kid`), leaves the statement
+unattributed. A
 case may also give `auditor`, what the auditor read from the chain: `kid_has_code`,
 `chain_id` and the ERC-1271 `attestations` it holds (an attestation binds
 `address_hex`, `digest_hex`, `signature_hash_hex`, `magic_hex` and the
@@ -511,6 +517,9 @@ is `accepted`.
 | `flag/tag-in-contract-signed-statement-tagged-kid` | the same, its protected `kid` written `c1 54 <address>`, the `auditor` holding an attestation that binds that contract | `flag:outside-key-2` with no signer, as the value of `kid` reads only as an untagged byte string; the route accepts it |
 | `flag/tag-in-statement-with-protected-alg-webauthn-under-tag-1` | `H(D_AB)` in the stranger's payload, its protected `alg` written `c1 <-65800>` | `flag:outside-key-2` with no signer; the route accepts it, as a tagged `alg` is not `-65800` |
 | `flag/tag-in-statement-with-protected-alg-webauthn-under-tag-3` | the same under tag 3 (`c3 <-65800>`) | `flag:outside-key-2` with no signer; the route accepts it |
+| `flag/tag-in-statement-with-protected-tagged-alg-key` | `H(D_AB)` in the stranger's payload, its protected header holding `alg` KS256, then a second `alg` `-7` under the tagged key `c1 01` | `flag:malformed-entry` attributed to the stranger, as a tagged key is neither `alg` nor `kid`, so `alg` is not repeated; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-duplicate-alg-long-head` | `H(D_AB)` in the stranger's payload, its protected header holding `alg` KS256 twice, the second under the key written `18 01` | `flag:malformed-entry` with no signer, as a key counts by its argument at any head length, so `alg` is repeated; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-content-type-invalid-utf8` | `H(D_AB)` in the stranger's payload, its protected content type a text string that is not UTF-8 | `flag:malformed-entry` attributed to the stranger, as a content type that does not decode is left out and does not unattribute the signer; the route refuses it: `protected_header_invalid` |
 | `flag/tag-in-statement-with-protected-entry-cut-short` | `H(D_AB)` in the stranger's payload, its protected header ending in a label with no value, after `alg` and `kid` | `flag:malformed-entry` with no signer, as the read does not stop at `kid`; the route refuses it: `protected_header_invalid` |
 | `flag/delegation-anchored-as-given-untagged` | `H(D_AB)` at key 2 of `delegation/D_AB`'s bare bytes, without tag 18, anchored as given | `flag:malformed-entry` attributed to agent A, as a strict data-hash form begins `0xd2 0x84`; the route accepts it |
 | `flag/delegation-anchored-as-given-tag18-long` | the same bytes led by tag 18 as `0xd8 0x12`, anchored as given | `flag:malformed-entry` attributed to agent A; the route refuses it: `envelope_not_shortest_form` |

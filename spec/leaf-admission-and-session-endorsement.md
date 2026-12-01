@@ -339,7 +339,7 @@ of these stable reasons:
 |---|---|
 | `envelope_not_shortest_form` | The outer COSE_Sign1 uses any indefinite length or non-shortest head, for example the array head `98 04` in place of `84` |
 | `envelope_malformed` | Anything else is wrong with the outer structure: not exactly four elements, wrong element types, a tag other than 18, or trailing bytes |
-| `protected_header_invalid` | The protected header is not well-formed CBOR, is not a map, or has duplicate labels |
+| `protected_header_invalid` | The protected header is not valid CBOR: it is not a map, has a label that is not an integer or a text string (a simple value such as `true`, a float, a byte string or a tag is not a label), holds text that is not valid UTF-8, nests an item deeper than 16 (a label's value is depth 0, and each item a container or tag holds is one deeper, as [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D6 counts it), or has a label twice. Head lengths and key order inside it stay the signer's, and the unprotected header is not decoded at all |
 | `webauthn_entry_unsupported` | The entry's own `alg` is `-65800` (§5.5, below) |
 
 **No entry is signed with the WebAuthn algorithm.** Admission refuses an

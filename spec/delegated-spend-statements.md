@@ -394,15 +394,24 @@ A **strict data-hash form** is a preimage that the data-hash form rebuilt
 from it equals byte for byte, with no form fault: the leading tag 18 and the
 outer head exactly `d2 84`, every element head shortest and definite, the
 protected header, payload and signature byte strings (the payload possibly
-`null`), the protected header's content a well-formed CBOR map with no
-duplicate labels, and the unprotected header exactly `a0`. A strict data-hash
+`null`), the protected header's content valid CBOR (a map whose labels are
+integers or text strings, text that is valid UTF-8, nesting at most 16 as
+[ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D6 counts it, and no
+duplicate labels; anything else is `protected_header_invalid` at
+admission), and the unprotected header exactly `a0`. The unprotected header
+and the lenient read stay decode-free: they find extents and decode no text. A strict data-hash
 form is classified below. Any other preimage is *malformed*, including one
 with a missing or different leading tag, an outer head other than `d2 84`, or
 an unprotected header other than `a0`, so bytes anchored as given with those
-cannot read as well formed. So is a preimage with trailing bytes, a fifth
-element, elements that cannot be located, non-COSE bytes, or a form fault (a chunked or non-shortest element
-head, a protected header that is not a map or has duplicate labels, an element
-of the wrong type, which the elements being locatable does not prevent). Every tag in it is still a publication, flagged
+cannot read as well formed. A preimage is also malformed with any of:
+
+- trailing bytes, or a fifth element;
+- elements that cannot be located, or bytes that are no COSE_Sign1;
+- a form fault: a chunked or non-shortest element head, an element of the
+  wrong type (which the elements being locatable does not prevent), or a
+  protected header that is not valid CBOR in the sense above.
+
+Every tag in such a preimage is still a publication, flagged
 `malformed-entry`. A checkpoint authority can append a leaf that canopy's
 strict admission
 ([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
@@ -421,8 +430,8 @@ leaf always gets one verdict, the one the chain gives. Then:
 - every `DELEGATION_TAG ‖ H` in an anchored entry's data-hash form is a
   publication of `H`, which is what the chain accepts;
 - the auditor accepts one as **well formed** only when the preimage is a
-  strict data-hash form (which a statement rebuilt through its tag-18 form
-  or its bare array is, §3) holding a delegation statement, the tag
+  strict data-hash form (as the data-hash form of a statement the strict
+  envelope admits is, whether submitted tagged or bare, §3) holding a delegation statement, the tag
   and `H` are its payload's key 2, and `H` is the delegation hash recomputed
   from key 5;
 - it flags anything else, attributed to the statement's signer where the tag

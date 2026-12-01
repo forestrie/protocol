@@ -370,7 +370,7 @@ grant owner's signature, of either algorithm, is not held to it
 ([log-authority-and-grants.md](./log-authority-and-grants.md) §2). A verifier
 rejects the high-s twin of a valid receipt signature with
 `signature_malleable`, so a relayer cannot append a receipt's twin to change
-how many receipts verify ([ADR-0045](../adr/adr-0045-receipt-verify-offline-contract.md#amendment--2026-11-10-low-s-on-ks256) (amendment of 2026-11-10)). A contract root's signature goes to its
+how many receipts verify ([ADR-0045](../adr/adr-0045-receipt-verify-offline-contract.md#amendment--2026-11-10-low-s-on-ks256) (amendment of 2026-11-10); [ADR-0074](../adr/adr-0074-strict-statement-protected-headers-and-the-scope-of-low-s.md) D2 scopes it to the signatures a receipt verifier checks). A contract root's signature goes to its
 ERC-1271 check unchanged, because the format of that signature belongs to the
 contract.
 

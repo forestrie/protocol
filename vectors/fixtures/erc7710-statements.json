@@ -933,7 +933,7 @@
     {
       "name": "flag/tag-in-another-statement-type-high-s",
       "rule": "1b",
-      "note": "the stranger's statement with its KS256 signature malleated to (r, n - s, recid ^ 1): it is not low-s, so no verifier accepts it, but it still proves the stranger's key signed these bytes, and the tag in the signed payload is the stranger's; it decodes strictly, so the route accepts it",
+      "note": "the stranger's statement with its KS256 signature malleated to (r, n - s, recid ^ 1): it is not low-s, so no verifier accepts it, but it still proves the stranger's key signed these bytes, and the tag in the signed payload is the stranger's; the envelope admits it, as it checks no signature, and it is of another content type, so the route accepts it",
       "cose_sign1_hex": "845838a3013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841a7e061cea2001fe91d5e8821ef01e4f149ad1e4a4c9afeee2b4f96bb8692bce7db4a9a1a1aedf548609fc01c49a7b82b4cdbfcd5577e983a6c4e0a3071780c3801",
       "anchored": {
         "mmr_index": 22,

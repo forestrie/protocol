@@ -761,8 +761,8 @@ def statements_fixture():
         {"name": "flag/tag-in-another-statement-type-high-s", "rule": "1b",
          "note": "the stranger's statement with its KS256 signature malleated to (r, n - s, recid ^ 1): it is "
                  "not low-s, so no verifier accepts it, but it still proves the stranger's key signed these "
-                 "bytes, and the tag in the signed payload is the stranger's; it decodes strictly, so the "
-                 "route accepts it",
+                 "bytes, and the tag in the signed payload is the stranger's; the envelope admits it, as it "
+                 "checks no signature, and it is of another content type, so the route accepts it",
          "cose_sign1_hex": other_high_s.hex(), "anchored": anchored(other_high_s),
          "expect": {"publications": [pub(other_high_s, D_AB.struct_hash, "flag:outside-key-2", stranger)],
                     "route": "accepted"}},

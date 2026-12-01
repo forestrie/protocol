@@ -2114,20 +2114,22 @@ def _envelope_head(data: bytes, off: int):
 
 
 def _envelope_skip(data: bytes, off: int) -> int:
-    """Skip one well-formed item with definite, shortest heads; nothing else is required of it."""
-    major, aux, n, off = _envelope_head(data, off)
-    if major in (2, 3):
-        if off + n > len(data):
-            raise Refused("envelope_malformed", "truncated")
-        return off + n
-    if major in (4, 5):
-        for _ in range(n * (2 if major == 5 else 1)):
-            off = _envelope_skip(data, off)
-        return off
-    if major == 6:
-        return _envelope_skip(data, off)
-    if major == 7 and aux == 24 and n < 32:
-        raise Refused("envelope_malformed", "a two-byte simple value below 32")
+    """Skip one well-formed item with definite, shortest heads; nothing else is required of it. It
+    counts the items still to skip instead of recursing, so nesting depth is not bounded by the stack."""
+    pending = 1
+    while pending:
+        pending -= 1
+        major, aux, n, off = _envelope_head(data, off)
+        if major in (2, 3):
+            if off + n > len(data):
+                raise Refused("envelope_malformed", "truncated")
+            off += n
+        elif major in (4, 5):
+            pending += n * (2 if major == 5 else 1)
+        elif major == 6:
+            pending += 1
+        elif major == 7 and aux == 24 and n < 32:
+            raise Refused("envelope_malformed", "a two-byte simple value below 32")
     return off
 
 
@@ -2351,7 +2353,10 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
     try:
         data = bytes.fromhex(row["transparent_statement_hex"])
         envelope = statement_envelope(data)
-        unprotected = _lenient_item(envelope["unprotected"], 0)[0]
+        try:
+            unprotected = _lenient_item(envelope["unprotected"], 0)[0]
+        except RecursionError:
+            raise Refused("envelope_malformed", "the unprotected header nests deeper than this reader") from None
         receipts = unprotected.get(LABEL_RECEIPTS)
         if not isinstance(receipts, list) or not receipts or not all(isinstance(r, bytes) for r in receipts):
             raise Refused("receipt_count", "no receipts at 394")

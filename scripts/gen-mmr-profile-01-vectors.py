@@ -168,12 +168,17 @@ def statements():
     s_nil = sign1(prot_content, None, SIGNER, detached=b"log entry 1")
     s_empty = sign1(prot_content, b"", SIGNER)
     webauthn = sign1(enc({1: cv.WEBAUTHN_ALG, 4: SIGNER.kid}), b"log entry 1", SIGNER)
+    nested = b"\x81" * 2000 + b"\x00"
     rows = [
         ("accept/untagged", s, accept(entry_digest_hex=digest), "the statement as most clients submit it"),
         ("accept/tagged", TAG18 + s, accept(entry_digest_hex=digest),
          "the same statement with tag 18: one statement, one entry-digest"),
         ("accept/unprotected-label", sign1(prot_content, b"log entry 1", SIGNER, {-70000: b"\x01"}),
          accept(entry_digest_hex=digest), "the same statement with a label in its unprotected header, which is not committed (D4)"),
+        ("accept/unprotected-label-deeply-nested", b"\x84" + protected_item + b"\xa1" + enc(-70000) + nested + payload_item + sig_item,
+         accept(entry_digest_hex=digest),
+         "a label in the unprotected header whose value is 2000 arrays nested in one another: the header is not "
+         "committed (D4), so however it is nested it changes nothing, and a verifier must not fail on it"),
         ("accept/nil-payload", s_nil, accept(entry_digest_hex=hashlib.sha256(TAG18 + s_nil).hexdigest()),
          "a detached payload: the data-hash input carries f6"),
         ("accept/empty-payload", s_empty, accept(entry_digest_hex=hashlib.sha256(TAG18 + s_empty).hexdigest()),

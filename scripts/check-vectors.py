@@ -998,19 +998,63 @@ def statement_type_of(sign1):
     return next((t for t, c in CONTENT_TYPES.items() if c == cty), None)
 
 
-def audit_publications(statement: bytes, auditor=None) -> dict:
-    """What an auditor finds in a statement. It applies admission's strict envelope (ADR-0072 D2):
-    a statement the envelope refuses was never registered, so it is never anchored and publishes
-    nothing, and the result gives the envelope's reason. Otherwise the auditor scans the statement's
-    data-hash form, the bytes the publication check rebuilds, so nothing in the unprotected header
-    publishes. Every TAG ‖ H in that form publishes H, at its offset there. Only TAG ‖ H at key 2 of
-    a delegation statement whose hop hashes to H is well formed; anything else is flagged.
-    `auditor` is what the auditor read from the chain: kid_has_code, chain_id and the ERC-1271
-    attestations it holds (none by default, and a kid without code)."""
+def audit_data_hash_form(statement: bytes) -> bytes:
+    """The data-hash form (ADR-0072 D2) of a statement's four COSE_Sign1 elements, as an auditor
+    rebuilds it. It refuses, with D2's reasons, only faults that survive into the form: an element
+    head that is not shortest or is indefinite (a chunked byte string), an element of the wrong type,
+    a protected header that is not well-formed CBOR or not a map. What the form normalises does not
+    stop it: leading tags, the outer array's head or indefinite length, the unprotected header,
+    elements after the fourth, and bytes after the array."""
     try:
-        hashed = data_hash_input(statement_envelope(statement))
+        major, n, off = _lenient_head(statement, 0)
+        while major == 6:
+            major, n, off = _lenient_head(statement, off)
+        if major != 4 or (n is not None and n < 4):
+            raise Refused("envelope_malformed", "not an array of four or more elements")
+        items = []
+        for element in ("protected", "unprotected", "payload", "signature"):
+            if n is None and statement[off:off + 1] == b"\xff":
+                raise Refused("envelope_malformed", "fewer than four elements")
+            if element == "unprotected":
+                off = _lenient_item(statement, off)[1]
+                continue
+            start = off
+            major, aux, length, off = _envelope_head(statement, off)
+            if element == "payload" and (major, aux) == (7, 22):
+                pass
+            elif major != 2:
+                raise Refused("envelope_malformed", f"the {element} is not a byte string")
+            elif off + length > len(statement):
+                raise Refused("envelope_malformed", "truncated")
+            else:
+                off += length
+            items.append(bytes(statement[start:off]))
+    except (ValueError, IndexError, UnicodeDecodeError, RecursionError) as e:
+        if isinstance(e, Refused):
+            raise
+        raise Refused("envelope_malformed", str(e)) from None
+    protected, payload, signature = items
+    _submitted_protected(protected[len(protected) - _bstr_len(protected):])
+    return b"\xd2\x84" + protected + b"\xa0" + payload + signature
+
+
+def audit_publications(statement: bytes, anchored: dict, auditor=None) -> dict:
+    """What an auditor finds in an anchored entry, judged exactly as PublishedEnforcer judges one. It
+    rebuilds the statement's data-hash form (audit_data_hash_form), then requires the leaf built from
+    the entry's node index, its idtimestamp and the form's SHA-256 to be the leaf anchored at that
+    position (`anchored`: mmr_index, idtimestamp_hex, leaf_hex). Bytes it refuses, or that reproduce
+    no anchored leaf, publish nothing, and the result gives the reason. Otherwise every TAG ‖ H in the
+    form publishes H, at its offset there, so nothing in the unprotected header publishes. Only
+    TAG ‖ H at key 2 of a delegation statement whose hop hashes to H is well formed; anything else is
+    flagged. `auditor` is what the auditor read from the chain: kid_has_code, chain_id and the
+    ERC-1271 attestations it holds (none by default, and a kid without code)."""
+    try:
+        hashed = audit_data_hash_form(statement)
     except Refused as e:
-        return {"envelope_reason": e.reason, "publications": []}
+        return {"refused": e.reason, "publications": []}
+    ts_leaf_data = forestrie_ts_leaf_data(bytes.fromhex(anchored["idtimestamp_hex"]))
+    if leaf_value(anchored["mmr_index"], ts_leaf_data, hashlib.sha256(hashed).digest()).hex() != anchored["leaf_hex"]:
+        return {"refused": "not_anchored", "publications": []}
     found, i = [], hashed.find(DELEGATION_TAG)
     while i != -1:
         if i + 64 <= len(hashed):
@@ -1209,7 +1253,7 @@ def check_statement(name: str, st, hops, keys) -> int:
             if pub[field] != got.hex():
                 print(f"{where}: publication {field} is {pub[field]}, recomputed {got.hex()}")
                 bad += 1
-        if [p["verdict"] for p in audit_publications(data)["publications"]] != ["well-formed"]:
+        if [p["verdict"] for p in audit_publications(data, pub)["publications"]] != ["well-formed"]:
             print(f"{where}: a delegation statement must hold exactly one, well formed, publication")
             bad += 1
     elif DELEGATION_TAG in data:
@@ -1363,7 +1407,7 @@ def check_delegated_spend_statements() -> int:
         bad += 1
     for case in v["audit_cases"]:
         data = bytes.fromhex(case["cose_sign1_hex"])
-        got = audit_publications(data, case.get("auditor"))
+        got = audit_publications(data, case["anchored"], case.get("auditor"))
         want = {k: x for k, x in case["expect"].items() if k != "route"}
         if got != want:
             print(f"{name}: audit case {case['name']!r}: the auditor finds {got}, expected {want}")
@@ -2582,7 +2626,7 @@ def _resigned_statement(v):
 
 def _scanned_as_registered(v, name, signer_hex=None):
     """Give an audit case the publication found by scanning its statement as registered, without the
-    strict envelope or the data-hash form."""
+    data-hash form."""
     case = _named(v["audit_cases"], name)
     raw = bytes.fromhex(case["cose_sign1_hex"])
     off = raw.find(DELEGATION_TAG)
@@ -2621,14 +2665,17 @@ SELF_TEST_MUTATIONS = [
      lambda v: _set(_named(v["audit_cases"], "flag/hash-mismatch")["expect"]["publications"][0], verdict="well-formed")),
     ("erc7710-statements.json", "a tag only in the unprotected header published",
      lambda v: _scanned_as_registered(v, "refuse/spend-with-tag")),
-    ("erc7710-statements.json", "a statement the strict envelope refuses publishing its tag",
-     lambda v: _scanned_as_registered(v, "flag/tag-in-another-statement-type-reencoded", _named(
-         v["audit_cases"], "flag/tag-in-another-statement-type")["expect"]["publications"][0]["signer_hex"])),
-    ("erc7710-statements.json", "an envelope reason swapped",
-     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-24-element-array")["expect"],
-                    envelope_reason="envelope_not_shortest_form")),
+    ("erc7710-statements.json", "an outer head the data-hash form normalises refused, as admission refuses it",
+     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-reencoded")["expect"],
+                    refused="envelope_not_shortest_form", publications=[])),
+    ("erc7710-statements.json", "a refusal reason swapped",
+     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type-chunked-payload")["expect"],
+                    refused="protected_header_invalid")),
     ("erc7710-statements.json", "a protected header that is not a map admitted",
-     lambda v: _named(v["audit_cases"], "flag/tag-in-statement-with-protected-not-a-map")["expect"].pop("envelope_reason")),
+     lambda v: _named(v["audit_cases"], "flag/tag-in-statement-with-protected-not-a-map")["expect"].pop("refused")),
+    ("erc7710-statements.json", "an entry judged against another entry's leaf",
+     lambda v: _set(_named(v["audit_cases"], "flag/tag-in-another-statement-type")["anchored"],
+                    leaf_hex=_named(v["audit_cases"], "well-formed/D_AB")["anchored"]["leaf_hex"])),
     ("erc7710-statements.json", "a publication's offset in the registered bytes, not the data-hash form",
      lambda v: _set(_named(v["audit_cases"], "well-formed/D_AB")["expect"]["publications"][0],
                     offset=_named(v["audit_cases"], "well-formed/D_AB")["expect"]["publications"][0]["offset"] - 1)),

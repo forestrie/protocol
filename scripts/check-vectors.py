@@ -2359,7 +2359,14 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
             if len(receipts) != 1:
                 raise Refused("receipt_count", f"{len(receipts)} receipts on a Forestrie-minted artifact")
         if row["kind"] == "grant":
-            entry_digest = grant_fields_inner_hash(cbor_decode(bytes(unprotected[LABEL_GRANT])))
+            container = unprotected.get(LABEL_GRANT)
+            if not isinstance(container, bytes):
+                raise Refused("grant_payload_mismatch", "-65538 is absent or not a byte string")
+            try:
+                fields = cbor_decode(bytes(container))
+            except ValueError as e:
+                raise Refused("grant_payload_mismatch", f"-65538 is not deterministic CBOR: {e}") from None
+            entry_digest = grant_fields_inner_hash(fields)
             # The fields sit in the unsigned header: they must hash to the payload the owner signed.
             payload = envelope["payload"][len(envelope["payload"]) - _bstr_len(envelope["payload"]):]
             if payload != entry_digest:

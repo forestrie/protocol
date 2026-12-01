@@ -420,12 +420,15 @@ def fixture():
     grant_sig = OWNER.sign(cv.sig_structure(grant_protected, grant_inner))
     grant_receipt = bytes.fromhex(mint(0))
 
-    def grant_artifact(receipts, grant=GRANT, payload=grant_inner, owner_sig=None, fields=None):
-        """`fields` overrides the -65538 map's values, written as given, with no padding."""
+    def grant_artifact(receipts, grant=GRANT, payload=grant_inner, owner_sig=None, fields=None, at_65538=...):
+        """`fields` overrides the -65538 map's values, written as given, with no padding. `at_65538`
+        replaces the value at -65538 itself, as given; None leaves the label out."""
         grant_map = cv.encode_grant_payload(dict(grant, idtimestamp_hex=by_index[0]["idtimestamp_hex"]))
         if fields:
             grant_map = enc({**cv.cbor_decode(grant_map), **fields})
-        unprotected = {-65538: grant_map, 394: receipts}
+        unprotected = {-65538: grant_map if at_65538 is ... else at_65538, 394: receipts}
+        if at_65538 is None:
+            del unprotected[-65538]
         return (TAG18 + b"\x84" + enc(grant_protected) + enc(unprotected) + enc(payload)
                 + enc(owner_sig or grant_sig))
 
@@ -436,6 +439,10 @@ def fixture():
     owner32 = cv.pad_left(bytes.fromhex(GRANT["owner_log_id_hex"]), 32)
     flags8 = bytes.fromhex(GRANT["grant_flags_hex"])
     owner_shifted = {2: owner32[:-1], 6: owner32[-1:] + bytes.fromhex(GRANT["grant_data_hex"])}
+    # The -65538 value must be a byte string holding the grant map in deterministic form.
+    grant_map_bytes = cv.encode_grant_payload(dict(GRANT, idtimestamp_hex=by_index[0]["idtimestamp_hex"]))
+    grant_map_decoded = cv.cbor_decode(grant_map_bytes)
+    grant_map_unordered = b"\xa6" + b"".join(enc(k) + enc(grant_map_decoded[k]) for k in (6, 5, 4, 3, 2, 1))
     wrong_payload = hashlib.sha256(b"not the inner hash of the grant fields").digest()
 
     transparent_statements = [
@@ -509,6 +516,23 @@ def fixture():
          reject("grant_payload_mismatch"),
          "grant flags (key 3) of 7 bytes, the leading zero dropped: left-padding to 32 reproduces the inner "
          "hash, but key 3 must be exactly 8 bytes"),
+        ("reject/grant-65538-absent", "grant", grant_artifact([grant_receipt], at_65538=None),
+         reject("grant_payload_mismatch"),
+         "no -65538 at all: the fields the entry-digest is recomputed from are missing, so there is no "
+         "verdict to compute from them; refused, not an error"),
+        ("reject/grant-65538-not-a-byte-string", "grant",
+         grant_artifact([grant_receipt], at_65538=cv.cbor_decode(grant_map_bytes)),
+         reject("grant_payload_mismatch"),
+         "-65538 holds the grant map itself, not a byte string wrapping it: the container must be a byte "
+         "string"),
+        ("reject/grant-65538-array-of-integers", "grant",
+         grant_artifact([grant_receipt], at_65538=list(grant_map_bytes)), reject("grant_payload_mismatch"),
+         "-65538 written as an array of the map bytes' values, which bytes() turns back into the same "
+         "bytes: a verifier that converts the value instead of requiring a byte string accepts it"),
+        ("reject/grant-65538-keys-out-of-order", "grant",
+         grant_artifact([grant_receipt], at_65538=grant_map_unordered), reject("grant_payload_mismatch"),
+         "-65538 a byte string whose map holds the right fields with keys 6 to 1, not in deterministic "
+         "order: it does not decode as the strict form the grant payload is written in"),
         ("reject/grant-payload-not-inner-hash", "grant",
          grant_artifact([grant_receipt], payload=wrong_payload,
                         owner_sig=OWNER.sign(cv.sig_structure(grant_protected, wrong_payload))),

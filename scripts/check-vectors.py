@@ -2220,7 +2220,7 @@ def grant_entry_digest(grant: dict) -> bytes:
 # --- D1, D7, D9, D10: Forestrie receipts of inclusion ------------------------------------------
 
 def _pairs_dict(pairs) -> dict:
-    if not isinstance(pairs, list) or not all(isinstance(p, tuple) for p in pairs):
+    if not isinstance(pairs, list) or not all(isinstance(p, tuple) and not isinstance(p, Tagged) for p in pairs):
         raise Refused("receipt_malformed", "not a map")
     try:
         return {k: v for k, v in pairs}

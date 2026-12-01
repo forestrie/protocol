@@ -371,6 +371,12 @@ def fixture():
          reject("receipt_malformed"), "proofs for indexes 3 and 4 under one peak; a Forestrie receipt carries one (D10.3)"),
         ("reject/map-form-proof", entry_ref(s3), receipt(ph, [{1: 3, 2: path3}], peak_sigs[6]).hex(),
          reject("receipt_malformed"), "the -00 inclusion proof, a {1: index, 2: path} map"),
+        ("reject/unprotected-array-of-tag-396", entry_ref(s3),
+         (TAG18 + b"\x84" + enc(ph) + b"\x81\xd9\x01\x8c" + enc({-1: [proof(3, path3, s3_ts)]}) + NIL
+          + enc(peak_sigs[6])).hex(),
+         reject("receipt_malformed"),
+         "the unprotected header an array holding tag 396 over the proofs map, not the map {396: ...}: a "
+         "tagged item is not a key and a value (D10.1)"),
         ("reject/short-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1][:31]]), reject("receipt_malformed"),
          "a 31-byte path element"),
         ("reject/high-s", entry_ref(s3), mint(3, sig=high_s(peak_sigs[6])), reject("signature_malleable"),

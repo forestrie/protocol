@@ -1625,7 +1625,7 @@
         "receipt_index": 0,
         "entry_digest_hex": "37ba4d6d92cfac9b673379005bc24f5fd2acf08e8920782ed37c782d69aea553"
       },
-      "note": "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: accepted, as a grant's leaf binds its fields (the inner hash), not the owner's signature, so the twin changes neither the leaf nor any receipt count; the low-s rule is the receipts' (ADR-0073)"
+      "note": "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: accepted, as a grant's leaf binds its fields (the inner hash), not the owner's signature, so the twin changes neither the leaf nor any receipt count; the low-s rule is the receipts' (ADR-0045, amendment of 2026-11-10; checkpoints-and-receipts.md section 4)"
     },
     {
       "name": "reject/grant-owner-signature",

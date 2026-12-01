@@ -628,7 +628,8 @@ def fixture():
          accept(receipt_index=0, entry_digest_hex=by_index[0]["entry_digest_hex"]),
          "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: accepted, as a "
          "grant's leaf binds its fields (the inner hash), not the owner's signature, so the twin changes neither "
-         "the leaf nor any receipt count; the low-s rule is the receipts' (ADR-0073)"),
+         "the leaf nor any receipt count; the low-s rule is the receipts' (ADR-0045, amendment of "
+         "2026-11-10; checkpoints-and-receipts.md section 4)"),
         ("reject/grant-owner-signature", "grant",
          grant_artifact([grant_receipt], owner_sig=OWNER.sign(cv.sig_structure(grant_protected, wrong_payload))),
          reject("signature_invalid"),

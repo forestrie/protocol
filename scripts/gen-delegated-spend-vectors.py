@@ -627,6 +627,10 @@ def statements_fixture():
     # A repeated alg, the first -7 and the second KS256 (a last-wins read would name the stranger), and
     # a trailing entry whose value is missing, after alg and kid (a read that stops at kid would name them).
     protected_duplicate_alg = sign_statement(b"\xa4\x01\x26" + other_protected[1:], other_payload, stranger)
+    protected_duplicate_alg_ks256_first = sign_statement(b"\xa4" + other_protected[1:] + b"\x01\x26",
+                                                        other_payload, stranger)
+    protected_duplicate_kid = sign_statement(b"\xa4" + other_protected[1:] + b"\x04" + cv.cbor_encode(stranger.address),
+                                             other_payload, stranger)
     protected_entry_cut_short = sign_statement(b"\xa4" + other_protected[1:] + b"\x3a\x00\x01\x11\x6f",
                                                other_payload, stranger)
     ab_tag18_long = b"\xd8\x12" + ab_bytes
@@ -977,9 +981,27 @@ def statements_fixture():
         {"name": "flag/tag-in-statement-with-protected-duplicate-alg", "rule": "1b",
          "note": "the stranger's statement whose protected header holds alg twice, -7 then KS256: a label twice "
                  "is a form fault, so the tag is flagged malformed-entry, and the signer read does not choose "
-                 "between the two, so the tag is attributed to nobody, whichever alg comes first or last",
+                 "between the two, so the tag is attributed to nobody; the row with KS256 first pins the "
+                 "other order",
          "cose_sign1_hex": protected_duplicate_alg.hex(), "anchored": anchored(protected_duplicate_alg),
          "expect": {"publications": [pub(protected_duplicate_alg, D_AB.struct_hash, "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-duplicate-alg-ks256-first", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds alg twice, KS256 then -7: the mirror "
+                 "of the -7-then-KS256 row, so a read that keeps the first alg, or the last, names the "
+                 "stranger in one of the two; the tag is flagged malformed-entry, attributed to nobody",
+         "cose_sign1_hex": protected_duplicate_alg_ks256_first.hex(),
+         "anchored": anchored(protected_duplicate_alg_ks256_first),
+         "expect": {"publications": [pub(protected_duplicate_alg_ks256_first, D_AB.struct_hash,
+                                         "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-duplicate-kid", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds kid twice, the stranger's address "
+                 "both times: a read that ignores the repeat would name the stranger; a repeated kid is a "
+                 "form fault, the signer read does not choose, so the tag is flagged malformed-entry, "
+                 "attributed to nobody",
+         "cose_sign1_hex": protected_duplicate_kid.hex(), "anchored": anchored(protected_duplicate_kid),
+         "expect": {"publications": [pub(protected_duplicate_kid, D_AB.struct_hash, "flag:malformed-entry", None)],
                     "route": "refused:protected_header_invalid"}},
         {"name": "flag/tag-in-statement-with-protected-entry-cut-short", "rule": "1b",
          "note": "the stranger's statement whose protected header ends in a label with no value, after alg and "

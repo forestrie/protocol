@@ -623,6 +623,7 @@ def statements_fixture():
     protected_bad_utf8 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x62\xff\xfe")
     protected_simple_label = stranger_with_label(b"\xf5", b"\x01")
     protected_nesting_17 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 17 + b"\x00")
+    ab_tag18_long = b"\xd8\x12" + ab_bytes
     # Preimages a log could anchor as given, which are no strict data-hash form: trailing bytes after the
     # signature, a fifth element, and bytes in which no COSE_Sign1 elements can be located.
     with_trailing_byte = data_hash_form(other) + b"\x00"
@@ -958,6 +959,21 @@ def statements_fixture():
          "cose_sign1_hex": protected_nesting_17.hex(), "anchored": anchored(protected_nesting_17),
          "expect": {"publications": [pub(protected_nesting_17, D_AB.struct_hash, "flag:malformed-entry", stranger)],
                     "route": "refused:protected_header_invalid"}},
+        {"name": "flag/delegation-anchored-as-given-untagged", "rule": "1b",
+         "note": "delegation/D_AB's bare bytes, without tag 18, anchored as given rather than through their "
+                 "data-hash form: a strict data-hash form begins 0xd2 0x84, so these bytes are not one, and the "
+                 "tag at key 2 is flagged malformed-entry, not well-formed; it sits in the signed payload, so it "
+                 "is attributed to agent A",
+         "cose_sign1_hex": ab_bytes.hex(), "anchored": anchored(ab_bytes, as_given=True),
+         "expect": {"publications": [pub(ab_bytes, D_AB.struct_hash, "flag:malformed-entry", a_stmt, as_given=True)],
+                    "route": "accepted"}},
+        {"name": "flag/delegation-anchored-as-given-tag18-long", "rule": "1b",
+         "note": "delegation/D_AB's bytes led by tag 18 written 0xd8 0x12, anchored as given: not a strict "
+                 "data-hash form either, so the tag at key 2 is flagged malformed-entry, attributed to agent A",
+         "cose_sign1_hex": ab_tag18_long.hex(), "anchored": anchored(ab_tag18_long, as_given=True),
+         "expect": {"publications": [pub(ab_tag18_long, D_AB.struct_hash, "flag:malformed-entry", a_stmt,
+                                         as_given=True)],
+                    "route": "refused:envelope_not_shortest_form"}},
         {"name": "flag/tag-in-non-cose-entry", "rule": "1b",
          "note": "bytes that are no COSE_Sign1 (a text string head, then TAG ‖ H(D_AB)), anchored as given: no "
                  "elements can be located, yet PublishedEnforcer accepts them, so they publish D_AB, flagged "

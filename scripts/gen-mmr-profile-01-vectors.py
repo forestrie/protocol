@@ -169,6 +169,12 @@ def statements():
     s_empty = sign1(prot_content, b"", SIGNER)
     webauthn = sign1(enc({1: cv.WEBAUTHN_ALG, 4: SIGNER.kid}), b"log entry 1", SIGNER)
     nested = b"\x81" * 2000 + b"\x00"
+
+    def with_label(label: bytes, value: bytes) -> bytes:
+        """The protected header {1: -7, 4: kid} with one more label, written as given."""
+        return b"\xa3" + prot_content[1:] + label + value
+
+    s_depth16 = sign1(with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 16 + b"\x00"), b"log entry 1", SIGNER)
     rows = [
         ("accept/untagged", s, accept(entry_digest_hex=digest), "the statement as most clients submit it"),
         ("accept/tagged", TAG18 + s, accept(entry_digest_hex=digest),
@@ -223,6 +229,22 @@ def statements():
          + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"), "label 1 twice"),
         ("reject/protected-trailing-bytes", b"\x84" + bstr_raw(prot_content + b"\x00") + b"\xa0" + payload_item + sig_item,
          reject("protected_header_invalid"), "a byte after the protected map, inside its byte string"),
+        ("reject/protected-invalid-utf8", b"\x84" + bstr_raw(with_label(b"\x3a\x00\x01\x11\x6f", b"\x62\xff\xfe")) + b"\xa0"
+         + payload_item + sig_item, reject("protected_header_invalid"),
+         "a value of an unread label that is a text string not valid UTF-8: a protected header is valid CBOR"),
+        ("accept/protected-nesting-16", s_depth16,
+         accept(entry_digest_hex=hashlib.sha256(TAG18 + s_depth16).hexdigest()),
+         "a value of an unread label that is 16 arrays nested in one another, the integer 0 innermost: the label's "
+         "value is depth 0, so the 0 is at depth 16, the limit, as KAT-39's skip/depth-16-arrays counts it"),
+        ("reject/protected-nesting-17", b"\x84" + bstr_raw(with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 17 + b"\x00"))
+         + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"),
+         "the same with 17 arrays, the 0 at depth 17, one past the limit"),
+        ("reject/protected-simple-label", b"\x84" + bstr_raw(with_label(b"\xf5", b"\x01")) + b"\xa0" + payload_item + sig_item,
+         reject("protected_header_invalid"),
+         "the label true (f5): labels are integers or text strings, so a simple value is refused as a label, "
+         "not as a duplicate of another simple value"),
+        ("reject/protected-float-label", b"\x84" + bstr_raw(with_label(b"\xf9\x3e\x00", b"\x01")) + b"\xa0" + payload_item
+         + sig_item, reject("protected_header_invalid"), "the label 1.5 (f9 3e00): a float is not a label"),
         ("reject/webauthn-alg", webauthn, reject("webauthn_entry_unsupported"),
          "an entry whose own alg is -65800: its signer could not be verified from committed bytes (D4)"),
     ]

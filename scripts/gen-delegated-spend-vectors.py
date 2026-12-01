@@ -615,6 +615,14 @@ def statements_fixture():
                               + other[unprot_at + 1:])
     other_text_payload = (other[:pay_at - len(pay_head)] + bytes([pay_head[0] + 0x20]) + pay_head[1:]
                           + other[pay_at:])
+    # Protected headers that are not valid CBOR (a map whose labels are integers or text strings, its text
+    # valid UTF-8, nested at most 16 deep, no label twice): each is a form fault of the data-hash form.
+    def stranger_with_label(label: bytes, value: bytes) -> bytes:
+        return sign_statement(b"\xa4" + other_protected[1:] + label + value, other_payload, stranger)
+
+    protected_bad_utf8 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x62\xff\xfe")
+    protected_simple_label = stranger_with_label(b"\xf5", b"\x01")
+    protected_nesting_17 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 17 + b"\x00")
     # Preimages a log could anchor as given, which are no strict data-hash form: trailing bytes after the
     # signature, a fifth element, and bytes in which no COSE_Sign1 elements can be located.
     with_trailing_byte = data_hash_form(other) + b"\x00"
@@ -928,6 +936,28 @@ def statements_fixture():
          "expect": {"publications": [pub(tagged_spend, D_AB.struct_hash, "flag:malformed-entry", None,
                                          as_given=True)],
                     "route": "refused:tag-present"}},
+        {"name": "flag/tag-in-statement-with-protected-invalid-utf8", "rule": "1b",
+         "note": "the stranger's statement with a text string that is not UTF-8 under -70000 in its protected "
+                 "header: the header is not valid CBOR, a form fault that survives into the data-hash form, so "
+                 "the tag is flagged malformed-entry; the header does not decode, so it names no signer",
+         "cose_sign1_hex": protected_bad_utf8.hex(), "anchored": anchored(protected_bad_utf8),
+         "expect": {"publications": [pub(protected_bad_utf8, D_AB.struct_hash, "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-simple-label", "rule": "1b",
+         "note": "the stranger's statement with the label true (f5) in its protected header: labels are integers "
+                 "or text strings, so the header is not valid, a form fault, and the tag is flagged "
+                 "malformed-entry; the header decodes as a map naming KS256 and the stranger's kid, so the tag "
+                 "in the signed payload is the stranger's",
+         "cose_sign1_hex": protected_simple_label.hex(), "anchored": anchored(protected_simple_label),
+         "expect": {"publications": [pub(protected_simple_label, D_AB.struct_hash, "flag:malformed-entry", stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-nesting-17", "rule": "1b",
+         "note": "the stranger's statement with 17 nested arrays under -70000 in its protected header, the "
+                 "integer 0 innermost at depth 17, one past the limit: a form fault, so the tag is flagged "
+                 "malformed-entry, and the stranger's, as the header decodes as a map naming the signer",
+         "cose_sign1_hex": protected_nesting_17.hex(), "anchored": anchored(protected_nesting_17),
+         "expect": {"publications": [pub(protected_nesting_17, D_AB.struct_hash, "flag:malformed-entry", stranger)],
+                    "route": "refused:protected_header_invalid"}},
         {"name": "flag/tag-in-non-cose-entry", "rule": "1b",
          "note": "bytes that are no COSE_Sign1 (a text string head, then TAG ‖ H(D_AB)), anchored as given: no "
                  "elements can be located, yet PublishedEnforcer accepts them, so they publish D_AB, flagged "

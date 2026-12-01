@@ -138,7 +138,7 @@ error type.
 | `ts_leaf_data_unsupported` | `ts_leaf_data`, `inclusion_receipts` | ts-leaf-data other than `0x01` and 8 bytes, absent included (D1) |
 | `envelope_not_shortest_form` | `statements` | an indefinite length or a head longer than it needs in the outer COSE_Sign1, such as the array head `98 04` (D2) |
 | `envelope_malformed` | `statements`, `transparent_statements` | any other fault of the outer structure: not four elements, an element of the wrong type, a tag other than 18, trailing or missing bytes (D2); for a transparent statement, also an unprotected header the verifier cannot read for 394, such as one holding text that is not UTF-8 |
-| `protected_header_invalid` | `statements` | a protected header that is not well-formed CBOR, not a map, or has a duplicate label (D2) |
+| `protected_header_invalid` | `statements` | a protected header that is not valid CBOR (D2): it must be a map whose labels are integers or text strings (a simple value such as `true`, a float, a byte string or a tag is not a label), every text string in it valid UTF-8, nothing nested deeper than 16 (a label's value is depth 0, and each item a container or tag holds is one deeper, as ADR-0072 D6 and KAT-39's depth rows count it), and no label twice; head lengths and key order inside it are the signer's |
 | `webauthn_entry_unsupported` | `statements` | an entry whose own `alg` is `-65800` (D4) |
 | `path_too_long` | `inclusion_receipts`, `path_bounds` | `index_height(index) + len(path) > 62` (D10.4) |
 | `incomplete_tree_size` | `inclusion_paths` | the tree size is not a complete MMR size (D10.6) |
@@ -402,8 +402,8 @@ and its tag-18 form publish at one offset, in one entry. A preimage that
 is a strict data-hash form (the form rebuilt from it is itself, and it
 keeps no form fault: every element head shortest and definite, the
 protected header, payload and signature byte strings, the payload
-possibly `null`, and the protected header's content well-formed CBOR and
-a map with no duplicate labels) keeps the verdicts below:
+possibly `null`, and the protected header's content valid CBOR as
+`protected_header_invalid` above defines it) keeps the verdicts below:
 `well-formed` for the tag at key 2 of a delegation statement whose hop
 hashes to `H`, `flag:hash-mismatch` for that tag with another `H`, and
 `flag:outside-key-2` for any other. Any other preimage, with bytes after
@@ -440,14 +440,15 @@ its content bytes, while a chunked (indefinite-length) byte string's
 signed ranges are each chunk's content bytes, never a chunk head or the
 break. The signer is read from the lenient read of the preimage, and only
 when its protected header, payload and signature are all byte strings and
-the protected header's content is a map naming the KS256 algorithm: the
+the protected header's content decodes, with its text as UTF-8, as a map
+naming the KS256 algorithm: the
 address the signature recovers to over that header and payload (or, for
 a kid with code, as below). A publication is attributed to that signer
 when the whole 32-byte `DELEGATION_TAG` lies inside one signed range, and
 to nobody (`null`) otherwise: when the tag sits outside every signed
 range, when the elements cannot be located, when the payload is nil (the
 signature then covers detached content the entry does not hold), or when
-the protected header is not a byte string holding a map. A
+the protected header is not a byte string holding a map that decodes. A
 case may also give `auditor`, what the auditor read from the chain: `kid_has_code`,
 `chain_id` and the ERC-1271 `attestations` it holds (an attestation binds
 `address_hex`, `digest_hex`, `signature_hash_hex`, `magic_hex` and the
@@ -494,6 +495,9 @@ is `accepted`.
 | `flag/tag-in-entry-with-a-fifth-element` | `H(D_AB)` in the stranger's statement's data-hash form in an array of five, anchored as given | `flag:malformed-entry` attributed to the stranger; the route refuses it: `envelope_malformed` |
 | `flag/tag-after-the-signature` | `H(D_AB)` in the signed payload of the stranger's statement's data-hash form, and `H(D_HA)` after its signature, anchored as given | both `flag:malformed-entry`; `H(D_AB)` attributed to the stranger, `H(D_HA)` to nobody, as no signed range holds it though the signer is known; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-unprotected-header-anchored-as-given` | `H(D_AB)` in the unprotected header of `refuse/spend-with-tag`'s bytes, anchored as given | `flag:malformed-entry` with no signer, as no signed range holds it; the route refuses it: `tag-present` |
+| `flag/tag-in-statement-with-protected-invalid-utf8` | `H(D_AB)` in the stranger's payload, its protected header holding text that is not UTF-8 | `flag:malformed-entry` with no signer, as the header does not decode; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-simple-label` | `H(D_AB)` in the stranger's payload, its protected header holding the label `true` | `flag:malformed-entry` attributed to the stranger, as a simple value is no label; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-nesting-17` | `H(D_AB)` in the stranger's payload, its protected header nesting an item at depth 17 | `flag:malformed-entry` attributed to the stranger; the route refuses it: `protected_header_invalid` |
 | `flag/tag-in-non-cose-entry` | `H(D_AB)` in bytes that are no COSE_Sign1, anchored as given | `flag:malformed-entry` with no signer; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-unanchored-non-cose-bytes` | the same bytes, judged against the stranger's anchored entry | nothing published: `not_anchored`; the route refuses it: `envelope_malformed` |
 

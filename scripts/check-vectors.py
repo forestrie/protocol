@@ -2216,26 +2216,83 @@ def _envelope_skip(data: bytes, off: int) -> int:
     return off
 
 
+def _valid_item(data: bytes, off: int, depth: int):
+    """One valid CBOR item of a submitted protected header, `depth` below a label's value (a label and
+    its value are depth 0, each item a container or tag holds one deeper, as D6 and KAT-39 count it):
+    (the item if it is an integer or a text string, else None; the offset after it). Heads are read as
+    written, definite or indefinite. It raises ValueError for an item that is not well formed, text
+    that is not valid UTF-8 (each chunk of a chunked text string on its own), or an item deeper than
+    NESTING_LIMIT."""
+    if depth > NESTING_LIMIT:
+        raise ValueError(f"an item at depth {depth}")
+    start = off
+    major, n, off = _lenient_head(data, off)
+    if major in (0, 1):
+        if n is None:
+            raise ValueError("an indefinite-length integer")
+        return (n if major == 0 else -1 - n), off
+    if major in (2, 3):
+        chunks = []
+        if n is not None:
+            chunks.append((off, off + n))
+            off += n
+        else:
+            while data[off:off + 1] != b"\xff":
+                chunk_major, chunk_n, off = _lenient_head(data, off)
+                if chunk_major != major or chunk_n is None:
+                    raise ValueError("a bad chunk of an indefinite string")
+                chunks.append((off, off + chunk_n))
+                off += chunk_n
+            off += 1
+        if off > len(data):
+            raise ValueError("truncated string")
+        if major == 2:
+            return None, off
+        return "".join(bytes(data[a:b]).decode("utf-8") for a, b in chunks), off
+    if major in (4, 5):
+        read = 0
+        while (n is None and data[off:off + 1] != b"\xff") or (n is not None and read < n * (2 if major == 5 else 1)):
+            off = _valid_item(data, off, depth + 1)[1]
+            read += 1
+        if n is None:
+            if major == 5 and read % 2:
+                raise ValueError("an indefinite-length map with a key and no value")
+            off += 1
+        return None, off
+    if n is None:
+        raise ValueError("a break where an item belongs")
+    if major == 6:
+        return None, _valid_item(data, off, depth + 1)[1]
+    if data[start] & 0x1F == 24 and n < 32:
+        raise ValueError("a two-byte simple value below 32 is not well-formed")
+    return None, off
+
+
 def _submitted_protected(content: bytes) -> dict:
-    """D2: the protected header as submitted is well-formed CBOR and a map with no duplicate labels.
-    Key order and head lengths inside it are the signer's; they are hashed as submitted."""
+    """D2: the protected header as submitted is valid CBOR: a map whose labels are integers or text
+    strings, every text string valid UTF-8, nothing nested deeper than NESTING_LIMIT (_valid_item),
+    and no label twice. A simple value, a float, a byte string or a tag is not a label. Key order and
+    head lengths inside it are the signer's; they are hashed as submitted. Returns the labels."""
     try:
         major, n, off = _lenient_head(content, 0)
         if major != 5:
             raise Refused("protected_header_invalid", "not a map")
         labels = {}
         while (n is None and content[off:off + 1] != b"\xff") or (n is not None and len(labels) < n):
-            k, off = _lenient_item(content, off)
-            k = bytes(k) if isinstance(k, Span) else k
-            if isinstance(k, (list, dict)) or k in labels:
-                raise Refused("protected_header_invalid", f"duplicate or unusable label {k!r}")
-            labels[k], off = _lenient_item(content, off)
+            k, value_at = _valid_item(content, off, 0)
+            if not isinstance(k, (int, str)):
+                raise Refused("protected_header_invalid", f"label {content[off:value_at].hex()} is not an integer "
+                                                          "or a text string")
+            if k in labels:
+                raise Refused("protected_header_invalid", f"label {k!r} twice")
+            off = _valid_item(content, value_at, 0)[1]
+            labels[k] = _lenient_item(content, value_at)[0]
         if n is None:
             off += 1
         if off != len(content):
             raise Refused("protected_header_invalid", "bytes after the map")
         return labels
-    except (ValueError, IndexError, UnicodeDecodeError, RecursionError) as e:
+    except DECODE_ERRORS as e:
         if isinstance(e, Refused):
             raise
         raise Refused("protected_header_invalid", str(e)) from None

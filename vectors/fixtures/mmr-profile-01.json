@@ -407,6 +407,51 @@
       "note": "a byte after the protected map, inside its byte string"
     },
     {
+      "name": "reject/protected-invalid-utf8",
+      "statement_hex": "84581da3012604502e84ff5d1dacc5b30127287b10d7733f3a0001116f62fffea04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "a value of an unread label that is a text string not valid UTF-8: a protected header is valid CBOR"
+    },
+    {
+      "name": "accept/protected-nesting-16",
+      "statement_hex": "84582ba3012604502e84ff5d1dacc5b30127287b10d7733f3a0001116f8181818181818181818181818181818100a04b6c6f6720656e74727920315840ffd8e67b267887cc4f5ec531994b695c58dc36474d1ae659ac136926417bc1f2275e3b06757b46da708e145242749adc8a4bd6a65d62ccbc42df16cc32893f54",
+      "expect": {
+        "result": "accept",
+        "entry_digest_hex": "42e66adc2f07f9c291333a862f8fa309f6e999119761d16f7e491a2f78171ab9"
+      },
+      "note": "a value of an unread label that is 16 arrays nested in one another, the integer 0 innermost: the label's value is depth 0, so the 0 is at depth 16, the limit, as KAT-39's skip/depth-16-arrays counts it"
+    },
+    {
+      "name": "reject/protected-nesting-17",
+      "statement_hex": "84582ca3012604502e84ff5d1dacc5b30127287b10d7733f3a0001116f818181818181818181818181818181818100a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the same with 17 arrays, the 0 at depth 17, one past the limit"
+    },
+    {
+      "name": "reject/protected-simple-label",
+      "statement_hex": "8457a3012604502e84ff5d1dacc5b30127287b10d7733ff501a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the label true (f5): labels are integers or text strings, so a simple value is refused as a label, not as a duplicate of another simple value"
+    },
+    {
+      "name": "reject/protected-float-label",
+      "statement_hex": "845819a3012604502e84ff5d1dacc5b30127287b10d7733ff93e0001a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the label 1.5 (f9 3e00): a float is not a label"
+    },
+    {
       "name": "reject/webauthn-alg",
       "statement_hex": "845819a2013a0001010704502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920315840dc3c71ae55c9c07507472a635475d0f049edd29421ecfa7ffb3d3c989978c6c31a2ea6b923b5b7cefbe421df24c3ec4a44a4ec65fdcecb87e9d932e71e1955ab",
       "expect": {

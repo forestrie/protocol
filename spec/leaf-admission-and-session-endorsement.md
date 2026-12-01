@@ -343,7 +343,9 @@ of these stable reasons:
 | `webauthn_entry_unsupported` | The entry's own `alg` is `-65800` (§5.5, below) |
 
 **No entry is signed with the WebAuthn algorithm.** Admission refuses an
-entry whose own `alg` is `-65800`. The assertion signs over the protected
+entry whose own `alg` is `-65800`. The value of `alg` is read only as an
+untagged integer, so an `alg` written under a tag (`c1 <-65800>`, `c3 <-65800>`)
+is not `-65800` and is not refused here. The assertion signs over the protected
 header, so its envelope can only ride in the unprotected header, which is
 committed by nothing (§2.1), and the entry's signer could not be verified
 from committed bytes. The WebAuthn algorithm stays for endorsements (inside

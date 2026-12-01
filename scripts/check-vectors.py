@@ -1048,10 +1048,18 @@ def _signer_labels(content: bytes):
         seen.add(label)
         if label in (1, 3, 4):
             try:
-                labels[label] = _lenient_item(content, value_at)[0]
+                labels[label] = _alg_kid_item(content, value_at) if label != 3 else _lenient_item(content, value_at)[0]
             except (ValueError, IndexError, UnicodeDecodeError, RecursionError):
                 pass
     return labels
+
+
+def _alg_kid_item(content: bytes, off: int):
+    """The value of alg or kid: an untagged item of its CDDL type (spec section 8.2), so a tagged value
+    does not decode and is left out. Other labels' values may be tagged."""
+    if content[off] >> 5 == 6:
+        raise ValueError("a tagged alg or kid")
+    return _lenient_item(content, off)[0]
 
 
 def _lenient_bstr(data: bytes, off: int):
@@ -2332,16 +2340,18 @@ def _submitted_protected(content: bytes) -> dict:
         major, n, off = _lenient_head(content, 0)
         if major != 5:
             raise Refused("protected_header_invalid", "not a map")
-        labels = {}
-        while (n is None and content[off:off + 1] != b"\xff") or (n is not None and len(labels) < n):
+        labels, seen = {}, set()
+        while (n is None and content[off:off + 1] != b"\xff") or (n is not None and len(seen) < n):
             k, value_at = _valid_item(content, off, 0)
             if not isinstance(k, (int, str)):
                 raise Refused("protected_header_invalid", f"label {content[off:value_at].hex()} is not an integer "
                                                           "or a text string")
-            if k in labels:
+            if k in seen:
                 raise Refused("protected_header_invalid", f"label {k!r} twice")
+            seen.add(k)
             off = _valid_item(content, value_at, 0)[1]
-            labels[k] = _lenient_item(content, value_at)[0]
+            if not (k in (LABEL_ALG, LABEL_KID) and content[value_at] >> 5 == 6):  # D4: a tagged alg is left out
+                labels[k] = _lenient_item(content, value_at)[0]
         if n is None:
             off += 1
         if off != len(content):

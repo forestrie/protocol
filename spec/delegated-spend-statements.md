@@ -493,7 +493,10 @@ interpreter's stack, anywhere else in the header, leaves the signer named: a
 header that is not valid CBOR for those reasons is refused at admission, not
 unattributed here. `alg` and `kid` are the keys of major type 0 whose
 argument, at any head length, is 1 or 4 (`18 01` is `alg`), and a tagged key
-(`c1 01`) is neither. A repeated `alg` or `kid`, or an entry whose extent cannot
+(`c1 01`) is neither. The value of `alg` or `kid` decodes only as an untagged
+item of its type (an integer, a byte string), so a tagged value (`alg` written
+`c1 <KS256>`, a `kid` written `c1 54 <address>`) is left out like a value that
+does not decode: nobody for `alg`, and nobody for a `kid` with code. A repeated `alg` or `kid`, or an entry whose extent cannot
 be found (even after `alg` and `kid`), leaves the statement unattributed: the
 read neither picks one of the two nor stops once it has both. A publication is attributed to that
 signer when the whole 32-byte `DELEGATION_TAG` lies inside one signed range,
@@ -581,6 +584,10 @@ the bytes of key 5's signature, which the delegation hash does not cover.
 | `flag/tag-in-statement-with-protected-duplicate-alg-ks256-first` | `H(D_AB)`, in the stranger's payload, its protected header holding `alg` twice, KS256 then `-7` | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
 | `flag/tag-in-statement-with-protected-duplicate-alg-same` | `H(D_AB)`, in the stranger's payload, its protected header holding `alg` twice, KS256 both times | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
 | `flag/tag-in-statement-with-protected-duplicate-kid` | `H(D_AB)`, in the stranger's payload, its protected header holding `kid` twice, the stranger's address both times | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-statement-with-protected-tagged-alg-value` | `H(D_AB)`, in the stranger's payload, its protected `alg` written `c1 <KS256>` | `outside-key-2`, no signer; the route accepts it |
+| `flag/tag-in-contract-signed-statement-tagged-kid` | the same, its protected `kid` written `c1 54 <address>`, with an attestation that binds that contract | `outside-key-2`, no signer; the route accepts it |
+| `flag/tag-in-statement-with-protected-alg-webauthn-under-tag-1` | `H(D_AB)`, in the stranger's payload, its protected `alg` written `c1 <-65800>` | `outside-key-2`, no signer; the route accepts it |
+| `flag/tag-in-statement-with-protected-alg-webauthn-under-tag-3` | the same under tag 3 (`c3 <-65800>`) | `outside-key-2`, no signer; the route accepts it |
 | `flag/tag-in-statement-with-protected-entry-cut-short` | `H(D_AB)`, in the stranger's payload, its protected header ending in a label with no value, after `alg` and `kid` | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
 | `flag/delegation-anchored-as-given-untagged` | `H(D_AB)` at key 2 of `delegation/D_AB`'s bare bytes, without tag 18, anchored as given | `malformed-entry`, agent A: the bytes are no strict data-hash form |
 | `flag/delegation-anchored-as-given-tag18-long` | `H(D_AB)` at key 2 of `delegation/D_AB`'s bytes led by tag 18 written `0xd8 0x12`, anchored as given | `malformed-entry`, agent A; the route refuses it: `envelope_not_shortest_form` |

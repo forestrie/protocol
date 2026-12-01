@@ -650,6 +650,24 @@ def statements_fixture():
     protected_cty_bad_utf8 = sign_statement(
         b"\xa3" + cv.cbor_encode({1: cv.KS256_ALG})[1:] + b"\x03\x62\xff\xfe\x04"
         + cv.cbor_encode(stranger.address), other_payload, stranger)
+    # A tagged value is neither alg nor kid: the value of either reads only as an untagged item of its type.
+    # So KS256 written c1 <KS256> names nobody, and so does a kid with code written c1 54 <address>; a tagged
+    # -65800 (c1, and c3, which wraps no byte string) is not the WebAuthn algorithm and is not refused.
+    cty_text = cv.cbor_encode(3) + cv.cbor_encode("application/octet-stream")
+    protected_tagged_alg_value = sign_statement(
+        b"\xa3\x01\xc1" + cv.cbor_encode(cv.KS256_ALG) + cty_text + cv.cbor_encode(4)
+        + cv.cbor_encode(stranger.address), other_payload, stranger)
+    safe_protected_tagged_kid = (b"\xa3" + cv.cbor_encode(1) + cv.cbor_encode(cv.KS256_ALG) + cty_text
+                                 + cv.cbor_encode(4) + b"\xc1" + cv.cbor_encode(safe.address))
+    safe_statement_tagged_kid = sign_statement(safe_protected_tagged_kid, other_payload, stranger)
+    safe_attestation_tagged_kid = dict(
+        safe_attestation, digest_hex=cv.keccak256(cv.cbor_encode(
+            ["Signature1", safe_protected_tagged_kid, b"", other_payload])).hex(),
+        signature_hash_hex=cv.keccak256(safe_statement_tagged_kid[-65:]).hex())
+    protected_tagged_webauthn = {
+        tag: sign_statement(b"\xa3\x01" + bytes([tag]) + cv.cbor_encode(cv.WEBAUTHN_ALG) + cty_text
+                            + cv.cbor_encode(4) + cv.cbor_encode(stranger.address), other_payload, stranger)
+        for tag in (0xC1, 0xC3)}
     protected_entry_cut_short = sign_statement(b"\xa4" + other_protected[1:] + b"\x3a\x00\x01\x11\x6f",
                                                other_payload, stranger)
     ab_tag18_long = b"\xd8\x12" + ab_bytes
@@ -1064,6 +1082,33 @@ def statements_fixture():
          "expect": {"publications": [pub(protected_cty_bad_utf8, D_AB.struct_hash, "flag:malformed-entry",
                                          stranger)],
                     "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-tagged-alg-value", "rule": "1b",
+         "note": "the stranger's statement whose protected alg is KS256 written under tag 1 (c1 <KS256>): the "
+                 "value of alg reads only as an untagged integer, so it is left out and the signer is "
+                 "nobody; admission accepts it, as a tagged alg is not -65800",
+         "cose_sign1_hex": protected_tagged_alg_value.hex(), "anchored": anchored(protected_tagged_alg_value),
+         "expect": {"publications": [pub(protected_tagged_alg_value, D_AB.struct_hash, "flag:outside-key-2",
+                                         None)],
+                    "route": "accepted"}},
+        {"name": "flag/tag-in-contract-signed-statement-tagged-kid", "rule": "1b",
+         "note": "the contract's statement with its kid written under tag 1 (c1 54 <address>), and an "
+                 "attestation that binds that contract: the value of kid reads only as an untagged byte "
+                 "string, so the kid is left out and the signer is nobody, attestation or not",
+         "auditor": {"chain_id": CHAIN_ID, "kid_has_code": True, "registration_block": 123456,
+                     "attestations": [safe_attestation_tagged_kid]},
+         "cose_sign1_hex": safe_statement_tagged_kid.hex(), "anchored": anchored(safe_statement_tagged_kid),
+         "expect": {"publications": [pub(safe_statement_tagged_kid, D_AB.struct_hash, "flag:outside-key-2",
+                                         None)],
+                    "route": "accepted"}},
+        *[{"name": f"flag/tag-in-statement-with-protected-alg-webauthn-under-tag-{tag - 0xC0}", "rule": "1b",
+           "note": f"the stranger's statement whose protected alg is -65800 written under tag {tag - 0xC0}: "
+                   "the value of alg reads only as an untagged integer, so it is not the WebAuthn algorithm "
+                   "and admission does not refuse it; the signer is nobody",
+           "cose_sign1_hex": protected_tagged_webauthn[tag].hex(),
+           "anchored": anchored(protected_tagged_webauthn[tag]),
+           "expect": {"publications": [pub(protected_tagged_webauthn[tag], D_AB.struct_hash,
+                                           "flag:outside-key-2", None)],
+                      "route": "accepted"}} for tag in (0xC1, 0xC3)],
         {"name": "flag/tag-in-statement-with-protected-entry-cut-short", "rule": "1b",
          "note": "the stranger's statement whose protected header ends in a label with no value, after alg and "
                  "kid: an entry whose extent cannot be found leaves the signer read with nothing to attribute "

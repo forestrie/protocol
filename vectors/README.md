@@ -440,15 +440,17 @@ its content bytes, while a chunked (indefinite-length) byte string's
 signed ranges are each chunk's content bytes, never a chunk head or the
 break. The signer is read from the lenient read of the preimage, and only
 when its protected header, payload and signature are all byte strings and
-the protected header's content decodes, with its text as UTF-8, as a map
-naming the KS256 algorithm: the
+the protected header's content is a map naming the KS256 algorithm: the
 address the signature recovers to over that header and payload (or, for
 a kid with code, as below). A publication is attributed to that signer
 when the whole 32-byte `DELEGATION_TAG` lies inside one signed range, and
 to nobody (`null`) otherwise: when the tag sits outside every signed
 range, when the elements cannot be located, when the payload is nil (the
 signature then covers detached content the entry does not hold), or when
-the protected header is not a byte string holding a map that decodes. A
+the protected header is not a byte string holding a map. The signer read is
+decode-free like the lenient read: it walks the map's entries by extent and
+decodes only the values of labels 1, 3 and 4, so text, labels or nesting
+elsewhere in the header do not unattribute a statement. A
 case may also give `auditor`, what the auditor read from the chain: `kid_has_code`,
 `chain_id` and the ERC-1271 `attestations` it holds (an attestation binds
 `address_hex`, `digest_hex`, `signature_hash_hex`, `magic_hex` and the

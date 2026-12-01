@@ -1017,12 +1017,36 @@ def lenient_cose_sign1(data: bytes):
     strings, definite or chunked. Offsets are into `data`: a byte string's `ranges` are where its
     content lies, one range for a definite string and one per chunk's content for a chunked one, never
     a head or the break. It raises if any of the three is not a byte string; the unprotected header is
-    never signed, so it is not read. The protected header's content is decoded leniently for the
-    signer's labels; a content that is not a map names no signer (ks256_statement_signer)."""
+    never signed, so it is not read. The protected header's content is read decode-free for the
+    signer's labels (_signer_labels); a content that is not a map names no signer (ks256_statement_signer)."""
     spans = cose_sign1_element_spans(data)
     protected_bytes, payload, signature = (_lenient_bstr(data, spans[i][0]) for i in (0, 2, 3))
-    return {"protected_bytes": protected_bytes, "protected": _lenient_item(protected_bytes, 0)[0],
+    return {"protected_bytes": protected_bytes, "protected": _signer_labels(protected_bytes),
             "unprotected": bytes(data[spans[1][0]:spans[1][1]]), "payload": payload, "signature": signature}
+
+
+def _signer_labels(content: bytes):
+    """The protected header's labels the signer and statement-type reads use, read decode-free (spec
+    section 8.2): the map's entries are walked by extent (_item_end), and only the values of labels 1, 3
+    and 4 are decoded, so text, labels or nesting anywhere else in the header, however deep, cannot stop
+    the read. Returns None for content that is not a map; a value that does not decode is left out."""
+    major, n, off = _lenient_head(content, 0)
+    if major != 5:
+        return None
+    labels, read = {}, 0
+    while (n is None and content[off:off + 1] != b"\xff") or (n is not None and read < n):
+        key_at, off = off, _item_end(content, off)
+        value_at, off = off, _item_end(content, off)
+        read += 1
+        if content[key_at] >> 5 != 0:
+            continue
+        label = _lenient_item(content, key_at)[0]
+        if label in (1, 3, 4):
+            try:
+                labels[label] = _lenient_item(content, value_at)[0]
+            except (ValueError, IndexError, UnicodeDecodeError, RecursionError):
+                pass
+    return labels
 
 
 def _lenient_bstr(data: bytes, off: int):

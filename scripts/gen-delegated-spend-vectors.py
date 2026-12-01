@@ -940,9 +940,10 @@ def statements_fixture():
         {"name": "flag/tag-in-statement-with-protected-invalid-utf8", "rule": "1b",
          "note": "the stranger's statement with a text string that is not UTF-8 under -70000 in its protected "
                  "header: the header is not valid CBOR, a form fault that survives into the data-hash form, so "
-                 "the tag is flagged malformed-entry; the header does not decode, so it names no signer",
+                 "the tag is flagged malformed-entry; the signer read decodes only alg and kid, not that text, so "
+                 "the tag in the signed payload is the stranger's",
          "cose_sign1_hex": protected_bad_utf8.hex(), "anchored": anchored(protected_bad_utf8),
-         "expect": {"publications": [pub(protected_bad_utf8, D_AB.struct_hash, "flag:malformed-entry", None)],
+         "expect": {"publications": [pub(protected_bad_utf8, D_AB.struct_hash, "flag:malformed-entry", stranger)],
                     "route": "refused:protected_header_invalid"}},
         {"name": "flag/tag-in-statement-with-protected-simple-label", "rule": "1b",
          "note": "the stranger's statement with the label true (f5) in its protected header: labels are integers "

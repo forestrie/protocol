@@ -142,14 +142,18 @@ its own proof, so a verifier needs nothing from the operator to check it.
 The `-65538` fields sit in the unprotected header and carry log authority, so
 a grant verifier checks them and recomputes the inner hash from them. It
 refuses with `grant_payload_mismatch` a grant whose fields do not hash to its
-signed payload, are absent, are not a byte string (an array of integers is not
-one), are not deterministic CBOR, or are off the fixed widths of the grant and
-leaf format: keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5
-unsigned 64-bit integers. These are the fixed widths of the grant entry
-format (§4), so a field off its width cannot be the signed preimage. The
-authority question of [rules/platform.md](../rules/platform.md) P3 is answered
-from these unsigned fields, so they must be exactly what was signed, not bytes
-that only concatenate to it.
+signed payload, and, separately:
+
+- **Off the fixed widths.** Keys 1 and 2 must be exactly 32 bytes, key 3
+  exactly 8, and keys 4 and 5 unsigned 64-bit integers: the fixed widths of the
+  grant entry format (§4). The signed payload hashes the packed concatenation
+  of the fields, so a field one byte off its width can still concatenate to
+  the signed preimage. The fixed widths are what make each field attributable
+  (the authority question of [rules/platform.md](../rules/platform.md) P3), so
+  a field off its width is refused although the concatenation matches.
+- **Unreadable.** Fields that are absent, are not a byte string (an array of
+  integers is not one) or are not deterministic CBOR cannot be read at those
+  widths at all, and are refused for that reason.
 
 A grant's leaf binds its fields (the inner hash), not the owner's signature,
 so the owner's ES256 signature need not be low-s: a high-s twin changes

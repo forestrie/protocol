@@ -621,6 +621,11 @@ def statements_fixture():
         return sign_statement(b"\xa4" + other_protected[1:] + label + value, other_payload, stranger)
 
     protected_bad_utf8 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x62\xff\xfe")
+    # A kid that is not UTF-8 text, with no code: the signer read does not need it, so the recovered
+    # address is still named.
+    protected_kid_bad_utf8 = sign_statement(
+        b"\xa3" + cv.cbor_encode({1: cv.KS256_ALG, 3: "application/octet-stream"})[1:] + b"\x04\x62\xff\xfe",
+        other_payload, stranger)
     protected_simple_label = stranger_with_label(b"\xf5", b"\x01")
     protected_nesting_17 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 17 + b"\x00")
     protected_deeply_nested = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 2000 + b"\x00")
@@ -954,6 +959,14 @@ def statements_fixture():
                  "the tag in the signed payload is the stranger's",
          "cose_sign1_hex": protected_bad_utf8.hex(), "anchored": anchored(protected_bad_utf8),
          "expect": {"publications": [pub(protected_bad_utf8, D_AB.struct_hash, "flag:malformed-entry", stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-kid-invalid-utf8", "rule": "1b",
+         "note": "the stranger's statement whose protected kid is a text string that is not UTF-8, with no "
+                 "code: a form fault, so the tag is flagged malformed-entry; the signer read needs alg, and kid "
+                 "only for a kid with code, so the tag is attributed to the stranger the signature recovers to",
+         "cose_sign1_hex": protected_kid_bad_utf8.hex(), "anchored": anchored(protected_kid_bad_utf8),
+         "expect": {"publications": [pub(protected_kid_bad_utf8, D_AB.struct_hash, "flag:malformed-entry",
+                                         stranger)],
                     "route": "refused:protected_header_invalid"}},
         {"name": "flag/tag-in-statement-with-protected-simple-label", "rule": "1b",
          "note": "the stranger's statement with the label true (f5) in its protected header: labels are integers "

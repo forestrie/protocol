@@ -492,6 +492,7 @@ is `accepted`.
 | `flag/tag-in-another-statement-type-payload-as-text` | `H(D_AB)` in the stranger's payload written as a text string that is not UTF-8 | `flag:malformed-entry` with no signer, as a text string is no signed range; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-entry-with-trailing-bytes` | `H(D_AB)` in the stranger's statement's data-hash form with `0x00` after the signature, anchored as given | `flag:malformed-entry` attributed to the stranger; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-entry-with-a-fifth-element` | `H(D_AB)` in the stranger's statement's data-hash form in an array of five, anchored as given | `flag:malformed-entry` attributed to the stranger; the route refuses it: `envelope_malformed` |
+| `flag/tag-after-the-signature` | `H(D_AB)` in the signed payload of the stranger's statement's data-hash form, and `H(D_HA)` after its signature, anchored as given | both `flag:malformed-entry`; `H(D_AB)` attributed to the stranger, `H(D_HA)` to nobody, as no signed range holds it though the signer is known; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-non-cose-entry` | `H(D_AB)` in bytes that are no COSE_Sign1, anchored as given | `flag:malformed-entry` with no signer; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-unanchored-non-cose-bytes` | the same bytes, judged against the stranger's anchored entry | nothing published: `not_anchored`; the route refuses it: `envelope_malformed` |
 

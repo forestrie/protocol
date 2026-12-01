@@ -620,6 +620,8 @@ def statements_fixture():
     with_trailing_byte = data_hash_form(other) + b"\x00"
     with_fifth_element = b"\xd2\x85" + data_hash_form(other)[2:] + b"\x00"
     non_cose = b"not a COSE_Sign1: " + cv.DELEGATION_TAG + D_AB.struct_hash
+    # A tag after the signature: the stranger's signature still recovers, but covers none of it.
+    with_trailing_tag = data_hash_form(other) + cv.DELEGATION_TAG + D_HA.struct_hash
     # A stranger's statement quoting the tag that no log registered.
     unregistered = sign_statement(other_protected, other_payload + b", never registered", stranger)
 
@@ -903,6 +905,18 @@ def statements_fixture():
          "cose_sign1_hex": with_fifth_element.hex(), "anchored": anchored(with_fifth_element, as_given=True),
          "expect": {"publications": [pub(with_fifth_element, D_AB.struct_hash, "flag:malformed-entry", stranger,
                                          as_given=True)],
+                    "route": "refused:envelope_malformed"}},
+        {"name": "flag/tag-after-the-signature", "rule": "1b",
+         "note": "the stranger's statement in its data-hash form followed by TAG ‖ H(D_HA), anchored as given: "
+                 "the signature recovers to the stranger and covers the tag in the payload, so H(D_AB) is the "
+                 "stranger's; it covers nothing after the signature, so H(D_HA) is attributed to nobody, "
+                 "though the signer is known. Both are flagged malformed-entry, the bytes being no strict "
+                 "data-hash form",
+         "cose_sign1_hex": with_trailing_tag.hex(), "anchored": anchored(with_trailing_tag, as_given=True),
+         "expect": {"publications": [
+             pub(with_trailing_tag, D_AB.struct_hash, "flag:malformed-entry", stranger, as_given=True),
+             pub(with_trailing_tag, D_HA.struct_hash, "flag:malformed-entry", None,
+                 cv.DELEGATION_TAG + D_HA.struct_hash, as_given=True)],
                     "route": "refused:envelope_malformed"}},
         {"name": "flag/tag-in-non-cose-entry", "rule": "1b",
          "note": "bytes that are no COSE_Sign1 (a text string head, then TAG ‖ H(D_AB)), anchored as given: no "

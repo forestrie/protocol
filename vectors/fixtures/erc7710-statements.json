@@ -1341,14 +1341,42 @@
       }
     },
     {
+      "name": "flag/tag-after-the-signature",
+      "rule": "1b",
+      "note": "the stranger's statement in its data-hash form followed by TAG ‖ H(D_HA), anchored as given: the signature recovers to the stranger and covers the tag in the payload, so H(D_AB) is the stranger's; it covers nothing after the signature, so H(D_HA) is attributed to nobody, though the signer is known. Both are flagged malformed-entry, the bytes being no strict data-hash form",
+      "cose_sign1_hex": "d2845838a3013a000101060378186170706c69636174696f6e2f6f637465742d73747265616d0454792d16a5766525db296134962683d1bf2b64273da05868612073746174656d656e74206f6620616e6f74686572207479706520746861742071756f74657320b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c5841a7e061cea2001fe91d5e8821ef01e4f149ad1e4a4c9afeee2b4f96bb8692bce724b565e5e5120ab79f603fe3b65847d36dd2e01157ca08015384545c5ebe350900b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e015b0314411883680b4cf4bcd420a322c0270c74968dc582ccca44b2d60ac96",
+      "anchored": {
+        "mmr_index": 41,
+        "idtimestamp_hex": "019a8f9000000013",
+        "leaf_hex": "878cc5fc3b32627f2d80cd8039a5638f5e3dd19fe726bbe6a01dd7477e27697c"
+      },
+      "expect": {
+        "publications": [
+          {
+            "offset": 103,
+            "hash_hex": "e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": "792d16a5766525db296134962683d1bf2b64273d"
+          },
+          {
+            "offset": 234,
+            "hash_hex": "e015b0314411883680b4cf4bcd420a322c0270c74968dc582ccca44b2d60ac96",
+            "verdict": "flag:malformed-entry",
+            "signer_hex": null
+          }
+        ],
+        "route": "refused:envelope_malformed"
+      }
+    },
+    {
       "name": "flag/tag-in-non-cose-entry",
       "rule": "1b",
       "note": "bytes that are no COSE_Sign1 (a text string head, then TAG ‖ H(D_AB)), anchored as given: no elements can be located, yet PublishedEnforcer accepts them, so they publish D_AB, flagged malformed-entry and attributed to nobody",
       "cose_sign1_hex": "6e6f74206120434f53455f5369676e313a20b09bc7d90e4fa6b305d213aa3f89a5df627c8bace691cabe3ccbe1bd85251649e5b395afcb2a2840d9b23ceac31b6c191eafcc5da1a085fdd9801b2dee64497c",
       "anchored": {
-        "mmr_index": 41,
-        "idtimestamp_hex": "019a8f9000000013",
-        "leaf_hex": "e258b274a0dc98a8733da1a29d8d588870ffa80e914f017cfa9a1a6e41d7f977"
+        "mmr_index": 42,
+        "idtimestamp_hex": "019a8f9000000014",
+        "leaf_hex": "3c5969c15460d2b52036999ad983ee7f48cf5eece8ab6b4d185b130b44be31fa"
       },
       "expect": {
         "publications": [

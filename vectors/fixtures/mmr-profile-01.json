@@ -828,6 +828,20 @@
       "note": "a 31-byte path element"
     },
     {
+      "name": "reject/high-s",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f65e42cb31de37effcb26bcd20885cd0c8c8faa879cf351c9330b943631239ed2f0",
+      "expect": {
+        "result": "reject",
+        "reason": "signature_malleable"
+      },
+      "note": "the receipt for index 3 with its signature's high-s twin (r, n - s): it verifies as ECDSA, and a verifier must refuse it (checkpoint-receipt-format.md: s <= n/2)"
+    },
+    {
       "name": "reject/vds-2",
       "entry": {
         "kind": "statement",
@@ -1280,6 +1294,18 @@
       "note": "a receipt with the Forestrie header whose inclusion proof names index 2^64-1, which does not fit the 8 bytes of a leaf's position, first; the Forestrie receipt second: it does not verify and is ignored (ADR-0073)"
     },
     {
+      "name": "accept/statement-receipt-and-its-high-s-twin",
+      "kind": "statement",
+      "minted": false,
+      "transparent_statement_hex": "d28455a2012604502e84ff5d1dacc5b30127287b10d7733fa119018a8258bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c4526158bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f65e42cb31de37effcb26bcd20885cd0c8c8faa879cf351c9330b943631239ed2f04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+      "expect": {
+        "result": "accept",
+        "receipt_index": 0,
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "note": "the Forestrie receipt and, second, the same receipt with its signature's high-s twin, which anyone can compute and append to the unsigned array: the twin is refused as signature_malleable and so ignored, exactly one receipt verifies, and a verifier that checks only 0 < s < n counts two"
+    },
+    {
       "name": "reject/statement-foreign-receipt-only",
       "kind": "statement",
       "minted": false,
@@ -1382,6 +1408,16 @@
         "reason": "grant_payload_mismatch"
       },
       "note": "a payload that is not the inner hash of the -65538 fields, validly signed by the owner: a verifier that recomputes the digest from the fields and never compares the payload would accept it"
+    },
+    {
+      "name": "reject/grant-owner-signature-high-s",
+      "kind": "grant",
+      "transparent_statement_hex": "d28455a2012604501815c6f8776af1438068ba4e20b8a0e2a219018a8158bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518300825820877a7f3208fa70ed930e5f508f503d0b0f6684b09a1656178215e263295a27f75820846eed53236f8f501e584f2eed8bd2a7607be8f7953acd38bab662bf0d2248104901019ad40000000000f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c452613a00010001585ba601582000000000000000000000000000000000000102030405060708090a0b0c0d0e0f02582000000000000000000000000000000000101112131415161718191a1b1c1d1e1f03480000000000000001041903e805010642abcd582037ba4d6d92cfac9b673379005bc24f5fd2acf08e8920782ed37c782d69aea553584018ebc3fec42d1dd9911847d005b2c896448ffd03edd9ddc07237e2b0bd9068d6e411f7931a2db87b7fefd638644666903c4e865553671e8c9c2e0273eca6a875",
+      "expect": {
+        "result": "reject",
+        "reason": "signature_malleable"
+      },
+      "note": "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: refused as signature_malleable"
     },
     {
       "name": "reject/grant-owner-signature",

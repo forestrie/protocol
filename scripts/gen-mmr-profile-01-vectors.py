@@ -322,6 +322,10 @@ def fixture():
     sig62 = SEALER.sign(cv.sig_structure(ph, peak62))
     grant_ts = bytes.fromhex(by_index[0]["ts_leaf_data_hex"])
 
+    def high_s(sig: bytes) -> bytes:
+        """The malleable twin of a low-s signature: the same r, and n - s."""
+        return sig[:32] + (cv.P256_N - int.from_bytes(sig[32:], "big")).to_bytes(32, "big")
+
     inclusion = [
         ("accept/grant-at-0", entry_ref(by_index[0]), mint(0), accept(peak_hex=nodes[peak_of(0)].hex()),
          "a grant's leaf (D3) under peak 6"),
@@ -364,6 +368,9 @@ def fixture():
          reject("receipt_malformed"), "the -00 inclusion proof, a {1: index, 2: path} map"),
         ("reject/short-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1][:31]]), reject("receipt_malformed"),
          "a 31-byte path element"),
+        ("reject/high-s", entry_ref(s3), mint(3, sig=high_s(peak_sigs[6])), reject("signature_malleable"),
+         "the receipt for index 3 with its signature's high-s twin (r, n - s): it verifies as ECDSA, and a "
+         "verifier must refuse it (checkpoint-receipt-format.md: s <= n/2)"),
         ("reject/vds-2", entry_ref(s3), mint(3, protected=vds2, sig=SEALER.sign(cv.sig_structure(vds2, nodes[6]))),
          reject("vds_unsupported"), "signed with vds 2"),
         ("reject/vds-absent", entry_ref(s3), mint(3, protected=novds, sig=SEALER.sign(cv.sig_structure(novds, nodes[6]))),
@@ -460,6 +467,12 @@ def fixture():
          "a receipt with the Forestrie header whose inclusion proof names index 2^64-1, which does not fit "
          "the 8 bytes of a leaf's position, first; the Forestrie receipt second: it does not verify and is "
          "ignored (ADR-0073)"),
+        ("accept/statement-receipt-and-its-high-s-twin", "statement",
+         transparent([s3_receipt, bytes.fromhex(mint(3, sig=high_s(peak_sigs[6])))]),
+         accept(receipt_index=0, entry_digest_hex=s3["entry_digest_hex"]),
+         "the Forestrie receipt and, second, the same receipt with its signature's high-s twin, which anyone "
+         "can compute and append to the unsigned array: the twin is refused as signature_malleable and so "
+         "ignored, exactly one receipt verifies, and a verifier that checks only 0 < s < n counts two"),
         ("reject/statement-foreign-receipt-only", "statement", transparent([foreign]), reject("receipt_count"),
          "another service's receipt alone: no receipt verifies under the trust root (ADR-0073)"),
         ("reject/statement-two-receipts-verify", "statement", transparent([s3_receipt, s3_receipt_nokid]),
@@ -502,6 +515,10 @@ def fixture():
          reject("grant_payload_mismatch"),
          "a payload that is not the inner hash of the -65538 fields, validly signed by the owner: a verifier "
          "that recomputes the digest from the fields and never compares the payload would accept it"),
+        ("reject/grant-owner-signature-high-s", "grant",
+         grant_artifact([grant_receipt], owner_sig=high_s(grant_sig)), reject("signature_malleable"),
+         "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: refused as "
+         "signature_malleable"),
         ("reject/grant-owner-signature", "grant",
          grant_artifact([grant_receipt], owner_sig=OWNER.sign(cv.sig_structure(grant_protected, wrong_payload))),
          reject("signature_invalid"),

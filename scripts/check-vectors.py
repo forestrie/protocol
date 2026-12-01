@@ -2276,6 +2276,12 @@ def inclusion_proof(parts: dict):
     return content[0], content[1], content[2] if len(content) == 3 else b""
 
 
+def refuse_high_s(sig: bytes) -> None:
+    """A verifier refuses the high-s twin of a signature (checkpoint-receipt-format.md: s <= n/2)."""
+    if len(sig) == 64 and int.from_bytes(sig[32:], "big") > P256_N // 2:
+        raise Refused("signature_malleable", "a high-s ES256 signature")
+
+
 def verify_inclusion(receipt: bytes, entry_digest: bytes, sealer) -> dict:
     """Verify a Forestrie receipt of inclusion for an entry, as every Forestrie verifier does:
     parse, vds, crit, a detached payload, one proof, ts-leaf-data, the 62 bound, then the leaf, the
@@ -2288,6 +2294,7 @@ def verify_inclusion(receipt: bytes, entry_digest: bytes, sealer) -> dict:
     index, path, ts_leaf_data = inclusion_proof(parts)
     idtimestamp = read_ts_leaf_data(ts_leaf_data)
     peak = included_root(index, leaf_value(index, ts_leaf_data, entry_digest), path)
+    refuse_high_s(parts["signature"])
     if parts["protected"].get(LABEL_ALG) != ES256_ALG or not es256_verify(
             sealer, sig_structure(parts["protected_bytes"], peak), parts["signature"]):
         raise Refused("signature_invalid")
@@ -2309,6 +2316,7 @@ def verify_peak_receipt(receipt: bytes, peak: bytes, sealer, leaf_entry_digest: 
         raise Refused("receipt_malformed", "ts-leaf-data is present exactly for a leaf (D9, D10.1)")
     if leaf_entry_digest is not None and ts_leaf_data and leaf_value(index, ts_leaf_data, leaf_entry_digest) != peak:
         raise Refused("signature_invalid", "the ts-leaf-data does not rebuild the peak from the leaf's entry-digest")
+    refuse_high_s(parts["signature"])
     if not es256_verify(sealer, sig_structure(parts["protected_bytes"], peak), parts["signature"]):
         raise Refused("signature_invalid")
     return index
@@ -2358,6 +2366,7 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
                 raise Refused("grant_payload_mismatch", "the -65538 fields do not hash to the signed payload")
             protected = envelope["protected"][len(envelope["protected"]) - _bstr_len(envelope["protected"]):]
             signature = envelope["signature"][len(envelope["signature"]) - _bstr_len(envelope["signature"]):]
+            refuse_high_s(signature)
             if not es256_verify(es256_key(keys["grant_owner"]), sig_structure(protected, payload), signature):
                 raise Refused("signature_invalid", "the owner's signature does not verify over the payload")
             chosen = 0

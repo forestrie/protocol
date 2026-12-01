@@ -2453,6 +2453,12 @@ def check_kat39() -> int:
             if got["result"] == "reject" and not (section == "receipt_negatives" and got == row["expect"]):
                 print(f"{name}: {section} {row['name']!r}: its protected header gives {got}")
                 bad += 1
+            # A negative whose expected reason is the header's own must still be refused for it.
+            reason = row["expect"].get("reason", "") if section == "receipt_negatives" else ""
+            if (reason.startswith(("vds_", "crit_")) or reason in ("label_type", "nesting_too_deep", "size_not_uint")) \
+                    and got != row["expect"]:
+                print(f"{name}: {section} {row['name']!r}: expect {row['expect']}, its protected header gives {got}")
+                bad += 1
     return bad
 
 
@@ -2652,6 +2658,9 @@ SELF_TEST_MUTATIONS = [
      lambda v: _set(v["log"]["entries"][1], entry_digest_hex=_flip(v["log"]["entries"][1]["entry_digest_hex"]))),
     ("mmr-profile-01.json", "a receipt refusal's reason",
      lambda v: _set(_named(v["inclusion_receipts"], "reject/attached-payload"), expect={"result": "reject", "reason": "signature_invalid"})),
+    ("checkpoint-receipt-kat39.json", "a vds negative whose header lost its defect",
+     lambda v: _set(_named(v["receipt_negatives"], "reject/vds-2"),
+                    protected_header_hex=v["receipts"][0]["protected_header_hex"])),
     ("erc7710-statements.json", "a delegation signature byte",
      lambda v: _set(_named(v["delegations"], "D_AB"), signature_hex=_flip(_named(v["delegations"], "D_AB")["signature_hex"], 10))),
     ("erc7710-statements.json", "a caveat's terms",
@@ -2802,7 +2811,8 @@ def self_test() -> int:
     import io
 
     checks = {"erc7710-statements.json": check_delegated_spend_statements, "payment-nonce.json": check_payment_nonce,
-              "erc7710-leaf-salt-v1.json": check_leaf_salt, "mmr-profile-01.json": check_mmr_profile_01}
+              "erc7710-leaf-salt-v1.json": check_leaf_salt, "mmr-profile-01.json": check_mmr_profile_01,
+              "checkpoint-receipt-kat39.json": check_kat39}
     missed = 0
     for name, what, mutate in SELF_TEST_MUTATIONS:
         fixture = copy.deepcopy(load(name))

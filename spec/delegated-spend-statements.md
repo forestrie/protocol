@@ -483,12 +483,20 @@ ranges are each chunk's content bytes, never a chunk head or the break. The
 signer is read only when the protected header, payload and signature are all
 byte strings and the protected header's content is a map naming the KS256
 algorithm: the address the signature recovers to over that header and payload
-(or, for a `kid` with code, as below). A publication is attributed to that
+(or, for a `kid` with code, as below). The read of the protected header is as
+decode-free as the lenient read: it walks the map's entries by extent and
+decodes only the values of the labels it uses (`alg`, `kid` and the content
+type), never a label or a value elsewhere in the header. So text that is not
+UTF-8, a simple-value or float label, or nesting deeper than 16 or than any
+interpreter's stack, anywhere else in the header, leaves the signer named: a
+header that is not valid CBOR for those reasons is refused at admission, not
+unattributed here. A publication is attributed to that
 signer when the whole 32-byte `DELEGATION_TAG` lies inside one signed range,
 and to nobody otherwise: when the tag sits outside every signed range, when
 the elements cannot be located, when the payload is nil (the signature then
 covers detached content the entry does not hold), or when the protected header
-is not a byte string holding a map.
+is not a byte string whose content is a map (an integer or an array,
+say), or one of the values it needs does not decode.
 
 Attribution follows the statement's `alg` (protected key 1) and, for KS256,
 its `kid` (protected key 4, the signer's 20-byte address):

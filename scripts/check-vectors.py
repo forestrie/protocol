@@ -1064,7 +1064,7 @@ def ks256_statement_signer(sign1):
     """The address a KS256 statement signature recovers to, or None (an alg other than KS256, a
     signature that is not 65 bytes, a v that is none of 0, 1, 27, 28, or no recovery). v is 27 or 28,
     as canopy and univocity accept, or the bare recovery id 0 or 1. A high s still proves the key
-    signed (the verifier refuses it, the key still made it), so it is normalised before recovery."""
+    signed, so it is normalised before recovery."""
     if not isinstance(sign1["protected"], dict):
         raise ValueError("protected header is not a map")
     if sign1["protected"].get(1) != KS256_ALG or len(sign1["signature"]) != 65:

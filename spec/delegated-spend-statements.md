@@ -354,61 +354,58 @@ service that accepts these two types first applies the admission envelope
 [leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
 §5.5) and then its own rules below. It strips a single leading tag 18 (§3),
 classifies the statement by its content type, and refuses, on its route, a
-statement of either type whose bytes hold the tag, headers included. Bytes
-that hold the tag and do not decode strictly as a COSE_Sign1 cannot be
-classified, and it refuses those too: re-encoding the outer array leaves
-the signature valid, so a statement must not pass by being unreadable. That keeps a
+statement of either type whose bytes hold the tag, headers included. That keeps a
 revocation from publishing the very hop it revokes, and a spend from
 publishing anything, by accident or on purpose.
 
 ### 8.2 What an auditor accepts
 
 Nothing stops someone with a grant to a log, or its checkpoint authority,
-from putting the tag in some other statement. So:
+from putting the tag in some other statement. The auditor judges an anchored
+**entry**, exactly as the on-chain check (`PublishedEnforcer`) does:
 
-- every `DELEGATION_TAG ‖ H` in an anchored statement's data-hash form
-  (§8) is a publication of `H`, which is what the chain accepts; a tag
-  in a registered statement's unprotected header is not in the data-hash
-  form and publishes nothing;
-- an auditor finds publications by scanning the data-hash form of the
-  statement for the tag, and accepts one as **well formed** only when the statement
-  (after a single leading tag 18 is stripped, §3) is a delegation
-  statement, the tag and `H` are its payload's key 2, and `H` is the
-  delegation hash recomputed from key 5;
-- it flags anything else, attributed to the statement's signer where the
-  bytes are signed, that is, inside the protected header or the payload,
-  which the signature covers, and to nobody when the tag sits in the
-  unprotected header or elsewhere, which it does not (anyone holding a
-  signed statement can add a label there without breaking the signature):
-  the tag outside key 2 of a delegation statement
-  (`outside-key-2`), or a key 2 hash that is not the hash of the hop at key 5
-  (`hash-mismatch`), which would let a log owner publish one hash while
-  showing different terms.
+1. **Rebuild the data-hash form** (§8) from the entry's four COSE_Sign1
+   elements. It refuses only the faults that survive into that form: a
+   non-shortest or indefinite element head, a chunked byte string, a protected
+   header that is not well-formed CBOR or not a map, and an element of the
+   wrong type. Faults the data-hash form normalises do not stop it: the outer
+   array's head, the tag-18 form, an indefinite outer array, an unprotected
+   header that is not a map, and elements beyond the fourth.
+2. **Check the leaf.** Build the leaf from the entry's node index, its
+   idtimestamp (the ts-leaf-data) and the entry-digest of that data-hash form,
+   and check it is the leaf at that position. The node index names the only
+   place in the log the entry can sit, and the log's leaves are public, so the
+   auditor compares against the published leaf there, or verifies the
+   inclusion path against the anchored state. Bytes that reproduce no anchored
+   leaf publish nothing.
+3. **Only then search** that entry's data-hash bytes for
+   `DELEGATION_TAG ‖ H`.
+
+The search is a byte search within one statement, never a walk of the log. One
+leaf always gets one verdict, the one the chain gives. Then:
+
+- every `DELEGATION_TAG ‖ H` in an anchored entry's data-hash form is a
+  publication of `H`, which is what the chain accepts;
+- the auditor accepts one as **well formed** only when the statement (after a
+  single leading tag 18 is stripped, §3) is a delegation statement, the tag
+  and `H` are its payload's key 2, and `H` is the delegation hash recomputed
+  from key 5;
+- it flags anything else, attributed to the statement's signer where the tag
+  lies inside the protected header or the payload, which the signature covers:
+  the tag outside key 2 of a delegation statement (`outside-key-2`), or a key 2
+  hash that is not the hash of the hop at key 5 (`hash-mismatch`), which would
+  let a log owner publish one hash while showing different terms.
 
 Attribution follows the tag's own 32 bytes: the tag is the signer's when
 those 32 bytes lie in one signed range, even if the 32 bytes of `H` after
 it run on into the unsigned header. Only the signer can have written the
 tag's bytes, so no relayer can frame it by what it adds after them.
 
-The auditor is strict. It applies the admission envelope of
-[ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D2, with the reasons
-`envelope_not_shortest_form`, `envelope_malformed` and
-`protected_header_invalid` in
-[leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
-§5.5: an outer COSE_Sign1 of exactly four elements with shortest-form heads
-and definite lengths, and a well-formed protected header. A statement that
-envelope refuses was never registered, so it can never be anchored or accepted
-on chain, and it publishes nothing. An auditor does not read it leniently to
-find a tag in it. For a statement that passes the envelope, the signer and the
-bytes the signature covers are the protected header and the payload as found,
-which is why a tag in either is attributed to the signer and a tag in the
-unprotected header is not.
-
 Publication offsets are counted in the data-hash form (`d2 84`, the protected
 header, `a0`, the payload, the signature), so an untagged statement's offsets
 are those of its tag-18 form, and a statement and its tag-18 form publish at
-one offset. A tag that sits only in the unprotected header is not in that form
-and publishes nothing.
+one offset. The data-hash form holds no unprotected header, so a tag there is
+never in it and publishes nothing.
 
 Attribution follows the statement's `alg` (protected key 1) and, for KS256,
 its `kid` (protected key 4, the signer's 20-byte address):

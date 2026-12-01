@@ -358,8 +358,10 @@ amendment of 2026-10-18):
 A known log key may be a 20-byte KS256 address. As for an ES256 known key, it
 asserts, and does not prove, that the key belongs to the log. KS256 roots come
 only from genesis, a known log key, or an attestation, and never from a
-coordinator's public root. A KS256 signature checked by recovering the signer
-must be low-s (s ≤ n/2), as a receipt's ES256 signature must; a verifier
+coordinator's public root. A receipt's KS256 signature, checked by recovering
+the signer, must be low-s (s ≤ n/2), as a receipt's ES256 signature must; a
+grant owner's signature, of either algorithm, is not held to it
+([log-authority-and-grants.md](./log-authority-and-grants.md) §2). A verifier
 rejects the high-s twin of a valid receipt signature with
 `signature_malleable`, so a relayer cannot append a receipt's twin to change
 how many receipts verify ([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)). A contract root's signature goes to its

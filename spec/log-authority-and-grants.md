@@ -156,8 +156,9 @@ signed payload, and, separately:
   widths at all, and are refused for that reason.
 
 A grant's leaf binds its fields (the inner hash), not the owner's signature,
-so the owner's ES256 signature need not be low-s: a high-s twin changes
-neither the leaf nor any receipt count. Low-s is a rule of receipts
+so the owner's signature, ES256 or KS256, need not be low-s: a high-s twin
+changes neither the leaf nor any receipt count, and a KS256 owner's recovers
+to the same address. Low-s is a rule of receipts
 ([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4), not of every
 ES256 signature: a session-key entry's signature is a plain WebCrypto P-256
 signature with none.

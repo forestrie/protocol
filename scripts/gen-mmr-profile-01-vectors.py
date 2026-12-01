@@ -568,10 +568,12 @@ def fixture():
          reject("grant_payload_mismatch"),
          "a payload that is not the inner hash of the -65538 fields, validly signed by the owner: a verifier "
          "that recomputes the digest from the fields and never compares the payload would accept it"),
-        ("reject/grant-owner-signature-high-s", "grant",
-         grant_artifact([grant_receipt], owner_sig=high_s(grant_sig)), reject("signature_malleable"),
-         "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: refused as "
-         "signature_malleable"),
+        ("accept/grant-owner-signature-high-s", "grant",
+         grant_artifact([grant_receipt], owner_sig=high_s(grant_sig)),
+         accept(receipt_index=0, entry_digest_hex=by_index[0]["entry_digest_hex"]),
+         "the owner's signature replaced by its high-s twin (r, n - s), which verifies as ECDSA: accepted, as a "
+         "grant's leaf binds its fields (the inner hash), not the owner's signature, so the twin changes neither "
+         "the leaf nor any receipt count; the low-s rule is the receipts' (ADR-0073)"),
         ("reject/grant-owner-signature", "grant",
          grant_artifact([grant_receipt], owner_sig=OWNER.sign(cv.sig_structure(grant_protected, wrong_payload))),
          reject("signature_invalid"),

@@ -2461,7 +2461,8 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
                 raise Refused("grant_payload_mismatch", "the -65538 fields do not hash to the signed payload")
             protected = envelope["protected"][len(envelope["protected"]) - _bstr_len(envelope["protected"]):]
             signature = envelope["signature"][len(envelope["signature"]) - _bstr_len(envelope["signature"]):]
-            refuse_high_s(signature)
+            # No low-s rule here: the leaf binds the fields, not this signature, so its high-s twin changes
+            # neither the leaf nor any receipt count. The receipts' low-s rule stays (ADR-0073).
             if not es256_verify(es256_key(keys["grant_owner"]), sig_structure(protected, payload), signature):
                 raise Refused("signature_invalid", "the owner's signature does not verify over the payload")
             chosen = 0

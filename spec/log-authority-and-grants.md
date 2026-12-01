@@ -197,8 +197,9 @@ commitment   = SHA-256( 0x00 ‖ be8(index + 1) ‖ SHA-256(ts-leaf-data)
 ```
 
 `index` is the node index at which the leaf is stored, never the leaf ordinal.
-The contract rebuilds the commitment from calldata, where the proof's node
-index and ts-leaf-data are in scope. The leaf formula is the one stated for
+The contract rebuilds the commitment from calldata: the proof's node index,
+and the grant's idtimestamp (`grantIDTimestampBe`), from which it builds
+ts-leaf-data (`0x01 ‖ idtimestamp`) itself. The leaf formula is the one stated for
 every Forestrie leaf in
 [checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4, layer C.
 

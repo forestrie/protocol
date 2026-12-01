@@ -623,6 +623,7 @@ def statements_fixture():
     protected_bad_utf8 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x62\xff\xfe")
     protected_simple_label = stranger_with_label(b"\xf5", b"\x01")
     protected_nesting_17 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 17 + b"\x00")
+    protected_deeply_nested = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 2000 + b"\x00")
     ab_tag18_long = b"\xd8\x12" + ab_bytes
     # Preimages a log could anchor as given, which are no strict data-hash form: trailing bytes after the
     # signature, a fifth element, and bytes in which no COSE_Sign1 elements can be located.
@@ -959,6 +960,14 @@ def statements_fixture():
                  "malformed-entry, and the stranger's, as the header decodes as a map naming the signer",
          "cose_sign1_hex": protected_nesting_17.hex(), "anchored": anchored(protected_nesting_17),
          "expect": {"publications": [pub(protected_nesting_17, D_AB.struct_hash, "flag:malformed-entry", stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-deeply-nested", "rule": "1b",
+         "note": "the stranger's statement with 2000 nested arrays under -70000 in its protected header: a form "
+                 "fault, so the tag is flagged malformed-entry; the signer read walks the header by extent and "
+                 "decodes only alg and kid, so nesting past any decoder's depth limit leaves the stranger named",
+         "cose_sign1_hex": protected_deeply_nested.hex(), "anchored": anchored(protected_deeply_nested),
+         "expect": {"publications": [pub(protected_deeply_nested, D_AB.struct_hash, "flag:malformed-entry",
+                                         stranger)],
                     "route": "refused:protected_header_invalid"}},
         {"name": "flag/delegation-anchored-as-given-untagged", "rule": "1b",
          "note": "delegation/D_AB's bare bytes, without tag 18, anchored as given rather than through their "

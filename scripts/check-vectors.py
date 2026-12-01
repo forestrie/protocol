@@ -1028,7 +1028,7 @@ def lenient_cose_sign1(data: bytes):
 def _signer_labels(content: bytes):
     """The protected header's labels the signer and statement-type reads use, read decode-free (spec
     section 8.2): the map's entries are walked by extent (_item_end), and only the values of labels 1, 3
-    and 4 are decoded, so text, labels or nesting anywhere else in the header, however deep, cannot stop
+    and 4 (alg, content type, and kid only for a kid with code) are decoded, so text, labels or nesting anywhere else in the header, however deep, cannot stop
     the read. Returns None for content that is not a map; a value that does not decode is left out.
     It raises ValueError when alg or kid is repeated, or when an entry's extent cannot be found, so
     the statement is attributed to nobody (section 8.2)."""

@@ -449,8 +449,9 @@ range, when the elements cannot be located, when the payload is nil (the
 signature then covers detached content the entry does not hold), or when
 the protected header is not a byte string holding a map. The signer read is
 decode-free like the lenient read: it walks the map's entries by extent and
-decodes only the values of labels 1, 3 and 4, so text, labels or nesting
-elsewhere in the header do not unattribute a statement. A
+decodes only the values of labels 1, 3 and 4 (`kid` only for a `kid`
+with code), and a value that does not decode is left out, so text, labels
+or nesting elsewhere in the header do not unattribute a statement. A
 case may also give `auditor`, what the auditor read from the chain: `kid_has_code`,
 `chain_id` and the ERC-1271 `attestations` it holds (an attestation binds
 `address_hex`, `digest_hex`, `signature_hash_hex`, `magic_hex` and the

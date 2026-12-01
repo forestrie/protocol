@@ -485,10 +485,10 @@ byte strings and the protected header's content is a map naming the KS256
 algorithm: the address the signature recovers to over that header and payload
 (or, for a `kid` with code, as below). The read of the protected header is as
 decode-free as the lenient read: it walks the map's entries by extent and
-decodes only the values of the labels it uses (`alg`, and `kid` only for a
-`kid` with code), never a label or a value elsewhere in the header, the
-content type included. So text that is not
-UTF-8, a simple-value or float label, or nesting deeper than 16 or than any
+decodes only the values of `alg`, `kid` (only for a `kid` with code) and the
+content type, never a label or a value elsewhere in the header. A content
+type that does not decode is left out and does not unattribute the signer.
+So text that is not UTF-8, a simple-value or float label, or nesting deeper than 16 or than any
 interpreter's stack, anywhere else in the header, leaves the signer named: a
 header that is not valid CBOR for those reasons is refused at admission, not
 unattributed here. `alg` and `kid` are the keys of major type 0 whose

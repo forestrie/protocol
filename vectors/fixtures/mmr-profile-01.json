@@ -434,6 +434,33 @@
       "note": "the same with 17 arrays, the 0 at depth 17, one past the limit"
     },
     {
+      "name": "accept/protected-nesting-16-mixed",
+      "statement_hex": "845830a3012604502e84ff5d1dacc5b30127287b10d7733f3a0001116f81a100c181a100c181a100c181a100c181a100c18100a04b6c6f6720656e74727920315840c865a32ebab2de14ea8304f09fc20a1b37e01c4ac5298fc5ea0d6212b81d3ec55a6ad06c60dd8a947f6d962111bad6b7d18977d183fa05629763a6f3b2e636c2",
+      "expect": {
+        "result": "accept",
+        "entry_digest_hex": "40233307113b5247a2e0e7e06ae5e5e96e6c110229dd9ef2443e8da47a7815b9"
+      },
+      "note": "a value of an unread label that is 16 arrays, maps and tags in turn, nested in one another, the 0 at depth 16: a map or a tag counts as a level as an array does"
+    },
+    {
+      "name": "reject/protected-nesting-17-mixed",
+      "statement_hex": "845832a3012604502e84ff5d1dacc5b30127287b10d7733f3a0001116f81a100c181a100c181a100c181a100c181a100c181a10000a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the same with 17 levels, the 0 at depth 17"
+    },
+    {
+      "name": "reject/protected-text-label-invalid-utf8",
+      "statement_hex": "845819a3012604502e84ff5d1dacc5b30127287b10d7733f62fffe01a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "a label that is a text string not valid UTF-8: the check holds for a label, not only for a value"
+    },
+    {
       "name": "reject/protected-simple-label",
       "statement_hex": "8457a3012604502e84ff5d1dacc5b30127287b10d7733ff501a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
       "expect": {

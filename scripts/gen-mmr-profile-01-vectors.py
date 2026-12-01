@@ -174,6 +174,12 @@ def statements():
         """The protected header {1: -7, 4: kid} with one more label, written as given."""
         return b"\xa3" + prot_content[1:] + label + value
 
+    def mixed(levels: int) -> bytes:
+        """`levels` containers or tags nested in one another, in turn an array, a one-pair map {0: ...} and
+        tag 1, the integer 0 innermost: the same depth as that many arrays, as KAT-39's mixed rows count it."""
+        return b"".join((b"\x81", b"\xa1\x00", b"\xc1")[i % 3] for i in range(levels)) + b"\x00"
+
+    s_depth16_mixed = sign1(with_label(b"\x3a\x00\x01\x11\x6f", mixed(16)), b"log entry 1", SIGNER)
     s_depth16 = sign1(with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 16 + b"\x00"), b"log entry 1", SIGNER)
     rows = [
         ("accept/untagged", s, accept(entry_digest_hex=digest), "the statement as most clients submit it"),
@@ -239,6 +245,16 @@ def statements():
         ("reject/protected-nesting-17", b"\x84" + bstr_raw(with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 17 + b"\x00"))
          + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"),
          "the same with 17 arrays, the 0 at depth 17, one past the limit"),
+        ("accept/protected-nesting-16-mixed", s_depth16_mixed,
+         accept(entry_digest_hex=hashlib.sha256(TAG18 + s_depth16_mixed).hexdigest()),
+         "a value of an unread label that is 16 arrays, maps and tags in turn, nested in one another, the 0 at "
+         "depth 16: a map or a tag counts as a level as an array does"),
+        ("reject/protected-nesting-17-mixed", b"\x84" + bstr_raw(with_label(b"\x3a\x00\x01\x11\x6f", mixed(17)))
+         + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"),
+         "the same with 17 levels, the 0 at depth 17"),
+        ("reject/protected-text-label-invalid-utf8", b"\x84" + bstr_raw(with_label(b"\x62\xff\xfe", b"\x01")) + b"\xa0"
+         + payload_item + sig_item, reject("protected_header_invalid"),
+         "a label that is a text string not valid UTF-8: the check holds for a label, not only for a value"),
         ("reject/protected-simple-label", b"\x84" + bstr_raw(with_label(b"\xf5", b"\x01")) + b"\xa0" + payload_item + sig_item,
          reject("protected_header_invalid"),
          "the label true (f5): labels are integers or text strings, so a simple value is refused as a label, "

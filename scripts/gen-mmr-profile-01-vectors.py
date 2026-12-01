@@ -564,6 +564,12 @@ def fixture():
          "entry-digest is the inner hash (D3)"),
         ("reject/grant-two-receipts", "grant", grant_artifact([grant_receipt, foreign]), reject("receipt_count"),
          "a Forestrie-Grant carrying a second receipt: a Forestrie-Grant carries exactly one (D5, ADR-0073)"),
+        ("reject/grant-receipt-high-s", "grant",
+         grant_artifact([bytes.fromhex(mint(0, sig=high_s(peak_sigs[peak_of(0)])))]),
+         reject("signature_malleable"),
+         "a Forestrie-Grant whose one receipt carries its signature's high-s twin: the count is one, so it "
+         "passes, and the receipt's own reason is reported. Unlike the owner's signature, a receipt's is held "
+         "to low-s (ADR-0045, amendment of 2026-11-10)"),
         ("reject/grant-fields-substituted", "grant", grant_artifact([grant_receipt], grant=substituted),
          reject("grant_payload_mismatch"),
          "the -65538 fields changed (max_height 1001), the payload, owner signature and receipt as they were: the "

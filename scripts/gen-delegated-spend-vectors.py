@@ -725,26 +725,27 @@ def statements_fixture():
                     "route": "accepted"}},
         {"name": "refuse/spend-with-tag", "rule": "1a",
          "note": "a spend statement whose unprotected header carries TAG ‖ H(D_AB), under -70000, a label nothing "
-                 "assigns: the registration service refuses it on its route; were it anchored anyway, it would "
-                 "publish nothing, because the auditor scans the data-hash form, which replaces the unprotected "
-                 "header with an empty map (ADR-0072 D2, D4)",
+                 "assigns: the registration service refuses it on its route; anchored through its data-hash "
+                 "form, which replaces the unprotected header with an empty map (ADR-0072 D2, D4), it publishes "
+                 "nothing (anchored as given, it is flag/tag-in-unprotected-header-anchored-as-given)",
          "cose_sign1_hex": tagged_spend.hex(), "anchored": anchored(unlabelled_spend),
          "expect": {"publications": [], "route": "refused:tag-present"}},
         {"name": "refuse/revocation-with-tag", "rule": "1a",
          "note": "a revocation statement whose unprotected header carries TAG ‖ H(D_AB), the very hop it revokes: "
-                 "the route refuses it, as it refuses a spend; were it anchored anyway, it would publish nothing, "
-                 "as its data-hash form holds no unprotected header",
+                 "the route refuses it, as it refuses a spend; anchored through its data-hash form, which holds "
+                 "no unprotected header, it publishes nothing",
          "cose_sign1_hex": tagged_revocation.hex(), "anchored": anchored(unlabelled_revocation),
          "expect": {"publications": [], "route": "refused:tag-present"}},
         {"name": "refuse/spend-with-tag-tag18", "rule": "1a",
          "note": "the same spend statement registered as a tag-18 COSE_Sign1: the route check strips the tag, "
-                 "classifies it as a spend and refuses it all the same; it too publishes nothing",
+                 "classifies it as a spend and refuses it all the same; anchored through its data-hash form, it "
+                 "too publishes nothing",
          "cose_sign1_hex": tagged18_spend.hex(), "anchored": anchored(unlabelled_spend),
          "expect": {"publications": [], "route": "refused:tag-present"}},
         {"name": "refuse/spend-with-tag-reencoded", "rule": "1a",
          "note": "the same spend statement with its outer array's head re-encoded longer than it needs: admission's "
-                 "strict envelope refuses it, so the route refuses it for the envelope's reason; were it anchored "
-                 "anyway, its data-hash form, which normalises the outer head, would publish nothing",
+                 "strict envelope refuses it, so the route refuses it for the envelope's reason; anchored through "
+                 "its data-hash form, which normalises the outer head, it publishes nothing",
          "cose_sign1_hex": reencoded_spend.hex(), "anchored": anchored(unlabelled_spend),
          "expect": {"publications": [], "route": "refused:envelope_not_shortest_form"}},
         {"name": "flag/tag-in-another-statement-type-reencoded", "rule": "1b",
@@ -918,6 +919,15 @@ def statements_fixture():
              pub(with_trailing_tag, D_HA.struct_hash, "flag:malformed-entry", None,
                  cv.DELEGATION_TAG + D_HA.struct_hash, as_given=True)],
                     "route": "refused:envelope_malformed"}},
+        {"name": "flag/tag-in-unprotected-header-anchored-as-given", "rule": "1b",
+         "note": "refuse/spend-with-tag's bytes, untagged, its unprotected header carrying TAG ‖ H(D_AB), "
+                 "anchored as given rather than through its data-hash form: the bytes are no strict data-hash "
+                 "form, so the tag publishes D_AB flagged malformed-entry; no signed range holds it, so it is "
+                 "attributed to nobody, though agent B's signature recovers",
+         "cose_sign1_hex": tagged_spend.hex(), "anchored": anchored(tagged_spend, as_given=True),
+         "expect": {"publications": [pub(tagged_spend, D_AB.struct_hash, "flag:malformed-entry", None,
+                                         as_given=True)],
+                    "route": "refused:tag-present"}},
         {"name": "flag/tag-in-non-cose-entry", "rule": "1b",
          "note": "bytes that are no COSE_Sign1 (a text string head, then TAG ‖ H(D_AB)), anchored as given: no "
                  "elements can be located, yet PublishedEnforcer accepts them, so they publish D_AB, flagged "

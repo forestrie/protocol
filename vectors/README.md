@@ -468,7 +468,7 @@ is `accepted`.
 | `flag/hash-mismatch` | `H(D_HA)`, while key 5 shows `D_AB` | `flag:hash-mismatch` |
 | `flag/signed-digest-not-struct-hash` | the digest `D_AB`'s delegator signed | `flag:hash-mismatch` |
 | `flag/tag-in-another-statement-type` | `H(D_AB)`, in a statement of another content type | `flag:outside-key-2` |
-| `refuse/spend-with-tag` | `H(D_AB)`, in a spend statement's unprotected header | nothing published, as the data-hash form holds no unprotected header; the route refuses it |
+| `refuse/spend-with-tag` | `H(D_AB)`, in a spend statement's unprotected header | nothing published, anchored through its data-hash form, which holds no unprotected header; the route refuses it |
 | `flag/tag-in-another-statement-type-reencoded` | `H(D_AB)` in the signed payload of the stranger's statement, whose outer array head is not shortest | `flag:outside-key-2` attributed to the stranger, as the data-hash form normalises the head; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-another-statement-type-tag18-long` | `H(D_AB)` in the signed payload of the stranger's statement, led by tag 18 as `0xd8 0x12` | `flag:outside-key-2` attributed to the stranger; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-another-statement-type-indefinite-array` | `H(D_AB)` in the signed payload of the stranger's statement, its outer array indefinite-length | `flag:outside-key-2` attributed to the stranger; the route refuses it: `envelope_not_shortest_form` |
@@ -481,10 +481,10 @@ is `accepted`.
 | `flag/tag-in-another-statement-type-unprotected-not-a-map` | `H(D_AB)` in the stranger's statement, its unprotected header the integer `0` | `flag:outside-key-2` attributed to the stranger; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-another-statement-type-24-element-array` | `H(D_AB)` in the stranger's statement, in an outer array of 24 elements | `flag:outside-key-2` attributed to the stranger; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)` in the payload of a statement whose protected header is the integer `5` | `flag:malformed-entry` with no signer, as the header survives into the data-hash form and names no signer; the route refuses it: `protected_header_invalid`; neither crashes |
-| `refuse/revocation-with-tag` | `H(D_AB)`, in a revocation statement's unprotected header | nothing published; the route refuses it |
+| `refuse/revocation-with-tag` | `H(D_AB)`, in a revocation statement's unprotected header | nothing published, anchored through its data-hash form; the route refuses it |
 | `well-formed/D_AB-tag18` | `H(D_AB)`, in a tag-18 delegation statement | `well-formed`, at the offset of `well-formed/D_AB` |
-| `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header | nothing published; the route refuses it |
-| `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement's unprotected header, its outer array head not shortest | nothing published, as the tag is only in the unprotected header; the route refuses it: `envelope_not_shortest_form` |
+| `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header | nothing published, anchored through its data-hash form; the route refuses it |
+| `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement's unprotected header, its outer array head not shortest | nothing published, anchored through its data-hash form, as the tag is only in the unprotected header; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-unanchored-statement` | `H(D_AB)` in a stranger's statement that no log registered, judged against the stranger's anchored entry | nothing published: `not_anchored`; the route accepts it |
 | `flag/tag-in-protected-header-nil-payload` | `H(D_AB)` in the protected header of a stranger's statement with a nil payload, given untagged | `flag:outside-key-2` with no signer, as the signature covers detached content; the route accepts it |
 | `flag/tag-in-another-statement-type-unprotected-invalid-utf8` | `H(D_AB)` in the signed payload of the stranger's statement, its unprotected header holding text that is not UTF-8 | `flag:outside-key-2` attributed to the stranger, as without it; the route accepts it |
@@ -493,6 +493,7 @@ is `accepted`.
 | `flag/tag-in-entry-with-trailing-bytes` | `H(D_AB)` in the stranger's statement's data-hash form with `0x00` after the signature, anchored as given | `flag:malformed-entry` attributed to the stranger; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-entry-with-a-fifth-element` | `H(D_AB)` in the stranger's statement's data-hash form in an array of five, anchored as given | `flag:malformed-entry` attributed to the stranger; the route refuses it: `envelope_malformed` |
 | `flag/tag-after-the-signature` | `H(D_AB)` in the signed payload of the stranger's statement's data-hash form, and `H(D_HA)` after its signature, anchored as given | both `flag:malformed-entry`; `H(D_AB)` attributed to the stranger, `H(D_HA)` to nobody, as no signed range holds it though the signer is known; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-unprotected-header-anchored-as-given` | `H(D_AB)` in the unprotected header of `refuse/spend-with-tag`'s bytes, anchored as given | `flag:malformed-entry` with no signer, as no signed range holds it; the route refuses it: `tag-present` |
 | `flag/tag-in-non-cose-entry` | `H(D_AB)` in bytes that are no COSE_Sign1, anchored as given | `flag:malformed-entry` with no signer; the route refuses it: `envelope_malformed` |
 | `flag/tag-in-unanchored-non-cose-bytes` | the same bytes, judged against the stranger's anchored entry | nothing published: `not_anchored`; the route refuses it: `envelope_malformed` |
 

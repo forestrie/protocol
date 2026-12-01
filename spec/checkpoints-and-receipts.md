@@ -316,6 +316,12 @@ because they fail for different reasons and carry different trust:
 | **B** | Inclusion, via the `396` proof, against the signed peak | Pure computation over the receipt bytes |
 | **C** | Leaf binding — the leaf recomputed from the entry's digest, the position and the proof's ts-leaf-data equals the leaf the path starts from | Caller-supplied entry or grant context; the proof's ts-leaf-data |
 
+A receipt's ES256 signature must be low-s: `s ≤ n/2`, with `n` the P-256
+group order. A verifier refuses the high-s twin of a valid receipt signature
+with `signature_malleable`, because a relayer can make the twin from any
+signature and so append a receipt that changes how many receipts verify
+([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)).
+
 Receipts are signed only by ES256 keys. A root, though, may be ES256 (64-byte
 `x‖y`) or KS256 (a 20-byte EVM address). Under a KS256 root, layer A goes
 through the label-`1000` certificate, whose protected `alg` must be KS256

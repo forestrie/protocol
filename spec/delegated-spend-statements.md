@@ -491,7 +491,9 @@ content type included. So text that is not
 UTF-8, a simple-value or float label, or nesting deeper than 16 or than any
 interpreter's stack, anywhere else in the header, leaves the signer named: a
 header that is not valid CBOR for those reasons is refused at admission, not
-unattributed here. A repeated `alg` or `kid`, or an entry whose extent cannot
+unattributed here. `alg` and `kid` are the keys of major type 0 whose
+argument, at any head length, is 1 or 4 (`18 01` is `alg`), and a tagged key
+(`c1 01`) is neither. A repeated `alg` or `kid`, or an entry whose extent cannot
 be found (even after `alg` and `kid`), leaves the statement unattributed: the
 read neither picks one of the two nor stops once it has both. A publication is attributed to that
 signer when the whole 32-byte `DELEGATION_TAG` lies inside one signed range,

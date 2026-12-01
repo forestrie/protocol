@@ -640,6 +640,16 @@ def statements_fixture():
                                                   other_payload, stranger)
     protected_duplicate_kid = sign_statement(b"\xa4" + other_protected[1:] + b"\x04" + cv.cbor_encode(stranger.address),
                                              other_payload, stranger)
+    # Which keys count as alg: a key is alg or kid only as a major-type-0 integer whose argument, at any head
+    # length, is 1 or 4. A tagged key (c1 01) is neither, so KS256 stands alone; a second alg written 18 01
+    # is a repeat. A content type that is text and not UTF-8 is not needed to name the signer.
+    protected_tagged_alg_key = sign_statement(b"\xa4" + other_protected[1:] + b"\xc1\x01\x26",
+                                              other_payload, stranger)
+    protected_duplicate_alg_long_head = sign_statement(
+        b"\xa4" + other_protected[1:] + b"\x18\x01" + cv.cbor_encode(cv.KS256_ALG), other_payload, stranger)
+    protected_cty_bad_utf8 = sign_statement(
+        b"\xa3" + cv.cbor_encode({1: cv.KS256_ALG})[1:] + b"\x03\x62\xff\xfe\x04"
+        + cv.cbor_encode(stranger.address), other_payload, stranger)
     protected_entry_cut_short = sign_statement(b"\xa4" + other_protected[1:] + b"\x3a\x00\x01\x11\x6f",
                                                other_payload, stranger)
     ab_tag18_long = b"\xd8\x12" + ab_bytes
@@ -1028,6 +1038,31 @@ def statements_fixture():
                  "attributed to nobody",
          "cose_sign1_hex": protected_duplicate_kid.hex(), "anchored": anchored(protected_duplicate_kid),
          "expect": {"publications": [pub(protected_duplicate_kid, D_AB.struct_hash, "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-tagged-alg-key", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds alg KS256, then a second alg -7 under "
+                 "the tagged key c1 01: a tagged key is neither alg nor kid, so there is one alg and the tag "
+                 "is flagged malformed-entry, attributed to the stranger the signature recovers to",
+         "cose_sign1_hex": protected_tagged_alg_key.hex(), "anchored": anchored(protected_tagged_alg_key),
+         "expect": {"publications": [pub(protected_tagged_alg_key, D_AB.struct_hash, "flag:malformed-entry",
+                                         stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-duplicate-alg-long-head", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds alg KS256, then KS256 again under the "
+                 "key written 18 01: a key counts by its argument at any head length, so alg is repeated, "
+                 "the tag is flagged malformed-entry, attributed to nobody",
+         "cose_sign1_hex": protected_duplicate_alg_long_head.hex(),
+         "anchored": anchored(protected_duplicate_alg_long_head),
+         "expect": {"publications": [pub(protected_duplicate_alg_long_head, D_AB.struct_hash,
+                                         "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-content-type-invalid-utf8", "rule": "1b",
+         "note": "the stranger's statement whose protected content type is a text string that is not UTF-8: "
+                 "a form fault, so the tag is flagged malformed-entry; a content type that does not decode "
+                 "is left out and does not unattribute the signer, so the tag is the stranger's",
+         "cose_sign1_hex": protected_cty_bad_utf8.hex(), "anchored": anchored(protected_cty_bad_utf8),
+         "expect": {"publications": [pub(protected_cty_bad_utf8, D_AB.struct_hash, "flag:malformed-entry",
+                                         stranger)],
                     "route": "refused:protected_header_invalid"}},
         {"name": "flag/tag-in-statement-with-protected-entry-cut-short", "rule": "1b",
          "note": "the stranger's statement whose protected header ends in a label with no value, after alg and "

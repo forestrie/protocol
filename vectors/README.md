@@ -137,7 +137,7 @@ error type.
 |---|---|---|
 | `ts_leaf_data_unsupported` | `ts_leaf_data`, `inclusion_receipts` | ts-leaf-data other than `0x01` and 8 bytes, absent included (D1) |
 | `envelope_not_shortest_form` | `statements` | an indefinite length or a head longer than it needs in the outer COSE_Sign1, such as the array head `98 04` (D2) |
-| `envelope_malformed` | `statements` | any other fault of the outer structure: not four elements, an element of the wrong type, a tag other than 18, trailing or missing bytes (D2) |
+| `envelope_malformed` | `statements`, `transparent_statements` | any other fault of the outer structure: not four elements, an element of the wrong type, a tag other than 18, trailing or missing bytes (D2); for a transparent statement, also an unprotected header the verifier cannot read for 394, such as one holding text that is not UTF-8 |
 | `protected_header_invalid` | `statements` | a protected header that is not well-formed CBOR, not a map, or has a duplicate label (D2) |
 | `webauthn_entry_unsupported` | `statements` | an entry whose own `alg` is `-65800` (D4) |
 | `path_too_long` | `inclusion_receipts`, `path_bounds` | `index_height(index) + len(path) > 62` (D10.4) |

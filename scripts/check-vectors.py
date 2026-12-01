@@ -1856,6 +1856,12 @@ class Refused(ValueError):
         self.reason = reason
 
 
+# What a decoder raises on bytes it cannot read: Refused, UnicodeDecodeError and the other value errors,
+# truncation read as IndexError, and nesting deeper than the reader's stack. Each verdict's decoder maps
+# all of them to its refusal, so a verdict is returned, never an exception.
+DECODE_ERRORS = (ValueError, IndexError, RecursionError)
+
+
 class Tagged(tuple):
     """A decoded tag: (number, content)."""
 
@@ -2315,7 +2321,7 @@ def receipt_parts(data: bytes) -> dict:
         item, off = d6_item(data, off, 0)
         if off != len(data):
             raise Refused("receipt_malformed", "bytes after the receipt")
-    except Refused as e:
+    except DECODE_ERRORS as e:
         raise Refused("receipt_malformed", str(e)) from None
     if not (isinstance(item, list) and len(item) == 4 and isinstance(item[0], bytes)
             and isinstance(item[3], bytes) and (isinstance(item[2], bytes) or (isinstance(item[2], Simple) and item[2] == 22))):
@@ -2342,7 +2348,7 @@ def inclusion_proof(parts: dict):
         content, off = d6_item(proofs[0], 0, 0)
         if off != len(proofs[0]):
             raise Refused("receipt_malformed", "bytes after the inclusion proof")
-    except Refused as e:
+    except DECODE_ERRORS as e:
         raise Refused("receipt_malformed", str(e)) from None
     if not (isinstance(content, list) and len(content) in (2, 3) and is_uint(content[0])
             and not isinstance(content[0], Simple) and isinstance(content[1], list)
@@ -2432,8 +2438,8 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
         envelope = statement_envelope(data)
         try:
             unprotected = _lenient_item(envelope["unprotected"], 0)[0]
-        except RecursionError:
-            raise Refused("envelope_malformed", "the unprotected header nests deeper than this reader") from None
+        except DECODE_ERRORS as e:
+            raise Refused("envelope_malformed", f"the unprotected header cannot be read: {e!r}") from None
         receipts = unprotected.get(LABEL_RECEIPTS)
         if not isinstance(receipts, list) or not receipts or not all(isinstance(r, bytes) for r in receipts):
             raise Refused("receipt_count", "no receipts at 394")
@@ -2446,8 +2452,8 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
                 raise Refused("grant_payload_mismatch", "-65538 is absent or not a byte string")
             try:
                 fields = cbor_decode(bytes(container))
-            except ValueError as e:
-                raise Refused("grant_payload_mismatch", f"-65538 is not deterministic CBOR: {e}") from None
+            except DECODE_ERRORS as e:
+                raise Refused("grant_payload_mismatch", f"-65538 is not deterministic CBOR: {e!r}") from None
             entry_digest = grant_fields_inner_hash(fields)
             # The fields sit in the unsigned header: they must hash to the payload the owner signed.
             payload = envelope["payload"][len(envelope["payload"]) - _bstr_len(envelope["payload"]):]

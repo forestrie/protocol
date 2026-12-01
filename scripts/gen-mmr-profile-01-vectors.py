@@ -550,6 +550,18 @@ def fixture():
          grant_artifact([grant_receipt], at_65538=grant_map_unordered), reject("grant_payload_mismatch"),
          "-65538 a byte string whose map holds the right fields with keys 6 to 1, not in deterministic "
          "order: it does not decode as the strict form the grant payload is written in"),
+        ("reject/grant-65538-deeply-nested", "grant",
+         grant_artifact([grant_receipt], at_65538=b"\x81" * 2000 + b"\x00"), reject("grant_payload_mismatch"),
+         "-65538 a byte string holding 2000 arrays nested in one another, which admission accepts as it never "
+         "reads inside it: it does not decode as the grant payload, and the verdict refuses it rather than "
+         "failing on it"),
+        ("reject/statement-unprotected-label-invalid-utf8", "statement",
+         TAG18 + b"\x84" + s3_signed["protected"] + b"\xa2" + enc(394) + enc([s3_receipt]) + enc(-70000)
+         + b"\x62\xff\xfe" + s3_signed["payload"] + s3_signed["signature"],
+         reject("envelope_malformed"),
+         "the statement at index 3 with its receipt at 394 and, beside it, a text string that is not UTF-8 "
+         "under -70000: admission accepts the header, as it never decodes its text; a verifier reading the "
+         "header for 394 refuses what it cannot read rather than failing on it"),
         ("reject/grant-payload-not-inner-hash", "grant",
          grant_artifact([grant_receipt], payload=wrong_payload,
                         owner_sig=OWNER.sign(cv.sig_structure(grant_protected, wrong_payload))),

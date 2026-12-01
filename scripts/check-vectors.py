@@ -82,12 +82,34 @@ def pad_left(b: bytes, size: int) -> bytes:
 
 
 def pad_grant32(flags: bytes) -> bytes:
-    out = bytearray(32)
-    if len(flags) >= 8:
-        out[24:32] = flags[-8:]
-    elif flags:
-        out[32 - len(flags):] = flags
-    return bytes(out)
+    """Grant flags of at most 8 bytes in the low bytes of 32. It never truncates."""
+    if len(flags) > 8:
+        raise ValueError(f"grant flags of {len(flags)} bytes exceed 8")
+    return pad_left(flags, 32)
+
+
+GRANT_FIELD_WIDTHS = {1: 32, 2: 32, 3: 8}  # grant-and-leaf-format.md section 6: fixed wire lengths
+
+
+def grant_fields_inner_hash(grant) -> bytes:
+    """The inner hash of a payload-form grant map (keys 1-6), its fields at their fixed wire widths
+    first: keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned integers, key 6 bytes.
+    A field one byte off its width can concatenate to the signed preimage, so a width is checked, never
+    padded or truncated."""
+    if not isinstance(grant, dict) or set(grant) != {1, 2, 3, 4, 5, 6}:
+        raise Refused("grant_payload_mismatch", "the -65538 map does not hold exactly keys 1 to 6")
+    for k in (1, 2, 3, 6):
+        if not isinstance(grant[k], (bytes, Span)):
+            raise Refused("grant_payload_mismatch", f"-65538 key {k} is not a byte string")
+    for k, width in GRANT_FIELD_WIDTHS.items():
+        if len(bytes(grant[k])) != width:
+            raise Refused("grant_payload_mismatch", f"-65538 key {k} is {len(bytes(grant[k]))} bytes, not {width}")
+    for k in (4, 5):
+        if not isinstance(grant[k], int) or isinstance(grant[k], bool) or not 0 <= grant[k] < 1 << 64:
+            raise Refused("grant_payload_mismatch", f"-65538 key {k} is not a uint64")
+    return hashlib.sha256(
+        bytes(grant[1]) + pad_grant32(bytes(grant[3])) + u64_be(grant[4]) + u64_be(grant[5])
+        + bytes(grant[2]) + bytes(grant[6])).digest()
 
 
 def inner_preimage(v: dict) -> bytes:
@@ -2329,10 +2351,7 @@ def transparent_statement_verdict(row: dict, keys: dict) -> dict:
             if len(receipts) != 1:
                 raise Refused("receipt_count", f"{len(receipts)} receipts on a Forestrie-minted artifact")
         if row["kind"] == "grant":
-            grant = cbor_decode(bytes(unprotected[LABEL_GRANT]))
-            entry_digest = hashlib.sha256(
-                bytes(grant[1]) + pad_grant32(bytes(grant[3])) + u64_be(grant[4]) + u64_be(grant[5])
-                + bytes(grant[2]) + bytes(grant[6])).digest()
+            entry_digest = grant_fields_inner_hash(cbor_decode(bytes(unprotected[LABEL_GRANT])))
             # The fields sit in the unsigned header: they must hash to the payload the owner signed.
             payload = envelope["payload"][len(envelope["payload"]) - _bstr_len(envelope["payload"]):]
             if payload != entry_digest:

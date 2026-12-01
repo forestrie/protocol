@@ -146,7 +146,7 @@ error type.
 | `receipt_malformed` | `inclusion_receipts` | an attached payload, or one that is not nil (D10.2), more than one inclusion proof (D10.3), the -00 `{1, 2}` map form (D10.1), or a path element that is not 32 bytes |
 | `signature_invalid` | `inclusion_receipts`, `transparent_statements` | the signature does not verify over the peak the proof and the entry imply, as with tampered ts-leaf-data or another entry; or a Forestrie-Grant's owner signature does not verify over its payload |
 | `receipt_count` | `transparent_statements` | a Forestrie-Grant that does not carry exactly one receipt; any other transparent statement on which no receipt, or more than one, verifies under the trust root (ADR-0073) |
-| `grant_payload_mismatch` | `transparent_statements` | a Forestrie-Grant whose `-65538` fields do not hash to its signed payload; the fields sit in the unsigned header and carry log authority, so a verifier recomputes the inner hash from them (D3) |
+| `grant_payload_mismatch` | `transparent_statements` | a Forestrie-Grant whose `-65538` fields do not hash to its signed payload, or are not at their fixed widths (keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned integers: [grant-and-leaf-format.md](grant-and-leaf-format.md) section 6); the fields sit in the unsigned header and carry log authority, so a verifier checks their widths and recomputes the inner hash from them (D3), as a field one byte off its width can still concatenate to the signed preimage |
 
 Under D2, an untagged statement and its tagged form give one entry-digest,
 and so do statements that differ only in their unprotected header, which

@@ -413,14 +413,22 @@ def fixture():
     grant_sig = OWNER.sign(cv.sig_structure(grant_protected, grant_inner))
     grant_receipt = bytes.fromhex(mint(0))
 
-    def grant_artifact(receipts, grant=GRANT, payload=grant_inner, owner_sig=None):
-        unprotected = {-65538: cv.encode_grant_payload(dict(grant, idtimestamp_hex=by_index[0]["idtimestamp_hex"])),
-                       394: receipts}
+    def grant_artifact(receipts, grant=GRANT, payload=grant_inner, owner_sig=None, fields=None):
+        """`fields` overrides the -65538 map's values, written as given, with no padding."""
+        grant_map = cv.encode_grant_payload(dict(grant, idtimestamp_hex=by_index[0]["idtimestamp_hex"]))
+        if fields:
+            grant_map = enc({**cv.cbor_decode(grant_map), **fields})
+        unprotected = {-65538: grant_map, 394: receipts}
         return (TAG18 + b"\x84" + enc(grant_protected) + enc(unprotected) + enc(payload)
                 + enc(owner_sig or grant_sig))
 
     # The grant fields sit in the unprotected header, which nothing signs: they must hash to the signed payload.
     substituted = dict(GRANT, max_height=1001)
+    # Fields one byte off their fixed width (keys 1 and 2: 32 bytes, key 3: 8; grant-and-leaf-format.md
+    # section 6) that still concatenate to the inner preimage, so the inner hash is unchanged.
+    owner32 = cv.pad_left(bytes.fromhex(GRANT["owner_log_id_hex"]), 32)
+    flags8 = bytes.fromhex(GRANT["grant_flags_hex"])
+    owner_shifted = {2: owner32[:-1], 6: owner32[-1:] + bytes.fromhex(GRANT["grant_data_hex"])}
     wrong_payload = hashlib.sha256(b"not the inner hash of the grant fields").digest()
 
     transparent_statements = [
@@ -475,6 +483,19 @@ def fixture():
          "the -65538 fields changed (max_height 1001), the payload, owner signature and receipt as they were: the "
          "fields do not hash to the signed payload, so a verifier that takes the entry-digest from the payload "
          "would accept grant fields the owner never signed"),
+        ("reject/grant-owner-log-id-31-bytes", "grant", grant_artifact([grant_receipt], fields=owner_shifted),
+         reject("grant_payload_mismatch"),
+         "ownerLogId (key 2) of 31 bytes, its last byte moved to the front of grantData (key 6): the fields "
+         "concatenate to the same inner preimage, so the inner hash, the payload and the owner's signature are "
+         "unchanged; key 2 must be exactly 32 bytes, or a verifier accepts grant fields the owner never signed"),
+        ("reject/grant-flags-9-bytes", "grant", grant_artifact([grant_receipt], fields={3: b"\xff" + flags8}),
+         reject("grant_payload_mismatch"),
+         "grant flags (key 3) of 9 bytes, 0xff before the 8 signed: a verifier that keeps the last 8 when it pads "
+         "to 32 reproduces the inner hash; key 3 must be exactly 8 bytes, and padding never truncates"),
+        ("reject/grant-flags-7-bytes", "grant", grant_artifact([grant_receipt], fields={3: flags8[1:]}),
+         reject("grant_payload_mismatch"),
+         "grant flags (key 3) of 7 bytes, the leading zero dropped: left-padding to 32 reproduces the inner "
+         "hash, but key 3 must be exactly 8 bytes"),
         ("reject/grant-payload-not-inner-hash", "grant",
          grant_artifact([grant_receipt], payload=wrong_payload,
                         owner_sig=OWNER.sign(cv.sig_structure(grant_protected, wrong_payload))),

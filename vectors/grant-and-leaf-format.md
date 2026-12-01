@@ -205,8 +205,10 @@ print(leaf.hex())
 ```
 
 The examples pad 8-byte flags to 32 bytes from the left, which puts them in
-the low 8 bytes. `scripts/check-vectors.py` also handles flags longer than
-8 bytes, keeping their last 8.
+the low 8 bytes. Padding never truncates: flags longer than 8 bytes are
+refused, not cut to their last 8. A grant read from the wire has its fields
+at the fixed widths of section 6 before it is hashed; a field one byte off
+its width can concatenate to the same preimage.
 
 ---
 

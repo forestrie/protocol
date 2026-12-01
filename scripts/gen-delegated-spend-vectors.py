@@ -634,6 +634,10 @@ def statements_fixture():
     protected_duplicate_alg = sign_statement(b"\xa4\x01\x26" + other_protected[1:], other_payload, stranger)
     protected_duplicate_alg_ks256_first = sign_statement(b"\xa4" + other_protected[1:] + b"\x01\x26",
                                                         other_payload, stranger)
+    # A repeated alg whose two values agree, KS256 twice: a read that refuses only conflicting repeats
+    # would name the stranger.
+    protected_duplicate_alg_same = sign_statement(b"\xa4\x01" + cv.cbor_encode(cv.KS256_ALG) + other_protected[1:],
+                                                  other_payload, stranger)
     protected_duplicate_kid = sign_statement(b"\xa4" + other_protected[1:] + b"\x04" + cv.cbor_encode(stranger.address),
                                              other_payload, stranger)
     protected_entry_cut_short = sign_statement(b"\xa4" + other_protected[1:] + b"\x3a\x00\x01\x11\x6f",
@@ -1007,6 +1011,15 @@ def statements_fixture():
          "anchored": anchored(protected_duplicate_alg_ks256_first),
          "expect": {"publications": [pub(protected_duplicate_alg_ks256_first, D_AB.struct_hash,
                                          "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-duplicate-alg-same", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds alg twice, KS256 both times, then kid: "
+                 "a repeated alg leaves the statement unattributed whether or not the values agree, so a read "
+                 "that refuses only conflicting repeats names the stranger; the tag is flagged "
+                 "malformed-entry, attributed to nobody",
+         "cose_sign1_hex": protected_duplicate_alg_same.hex(), "anchored": anchored(protected_duplicate_alg_same),
+         "expect": {"publications": [pub(protected_duplicate_alg_same, D_AB.struct_hash, "flag:malformed-entry",
+                                         None)],
                     "route": "refused:protected_header_invalid"}},
         {"name": "flag/tag-in-statement-with-protected-duplicate-kid", "rule": "1b",
          "note": "the stranger's statement whose protected header holds kid twice, the stranger's address "

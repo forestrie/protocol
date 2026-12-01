@@ -235,6 +235,12 @@ def statements():
          reject("protected_header_invalid"), "the protected header is an array"),
         ("reject/protected-duplicate-label", b"\x84" + bstr_raw(prot_content[:1].replace(b"\xa2", b"\xa3") + prot_content[1:] + b"\x01\x26")
          + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"), "label 1 twice"),
+        ("reject/protected-duplicate-label-long-head",
+         b"\x84" + bstr_raw(with_label(b"\x18\x01", enc(cv.WEBAUTHN_ALG))) + b"\xa0" + payload_item + sig_item,
+         reject("protected_header_invalid"),
+         "{01: -7, 04: kid, 18 01: -65800}: label 1 twice, the second time with a one-byte argument. Labels "
+         "compare by value, and head lengths are the signer's, so this is a duplicate; a check that compares "
+         "raw key bytes misses it and leaves alg ambiguous between -7 and -65800"),
         ("reject/protected-trailing-bytes", b"\x84" + bstr_raw(prot_content + b"\x00") + b"\xa0" + payload_item + sig_item,
          reject("protected_header_invalid"), "a byte after the protected map, inside its byte string"),
         ("reject/protected-invalid-utf8", b"\x84" + bstr_raw(with_label(b"\x3a\x00\x01\x11\x6f", b"\x62\xff\xfe")) + b"\xa0"

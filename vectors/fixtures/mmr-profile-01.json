@@ -398,6 +398,15 @@
       "note": "label 1 twice"
     },
     {
+      "name": "reject/protected-duplicate-label-long-head",
+      "statement_hex": "84581ca3012604502e84ff5d1dacc5b30127287b10d7733f18013a00010107a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "{01: -7, 04: kid, 18 01: -65800}: label 1 twice, the second time with a one-byte argument. Labels compare by value, and head lengths are the signer's, so this is a duplicate; a check that compares raw key bytes misses it and leaves alg ambiguous between -7 and -65800"
+    },
+    {
       "name": "reject/protected-trailing-bytes",
       "statement_hex": "8456a2012604502e84ff5d1dacc5b30127287b10d7733f00a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
       "expect": {

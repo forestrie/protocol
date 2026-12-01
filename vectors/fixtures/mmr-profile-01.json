@@ -1256,6 +1256,30 @@
       "note": "another service's receipt carrying the Forestrie sealer's kid, with the protected header, proof and peak of the Forestrie receipt but signed by its own key, first; the Forestrie receipt second: the kid decides nothing, the first does not verify under the trust root and is ignored (ADR-0073)"
     },
     {
+      "name": "accept/statement-malformed-foreign-receipt-first",
+      "kind": "statement",
+      "minted": false,
+      "transparent_statement_hex": "d28455a2012604502e84ff5d1dacc5b30127287b10d7733fa119018a825864d2845819a301260450a339fd2f7e73c1acad4b63bcbbbe257419018b02a1810100f65840e0ef1fe44e22b90849f42a92e210cadd46715a8b6820dc1f5dd3e020d6c00b921448fc605a88526130c3bb47239a69b7e3a07b91791d0b5cf9d519148c7b955358bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c452614b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+      "expect": {
+        "result": "accept",
+        "receipt_index": 1,
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "note": "a receipt that cannot be decoded (a map key that is an array in its unprotected header) first, the Forestrie receipt second: it does not verify, so it is ignored, and a verifier that fails closed on it can be griefed by whoever appends one to the unsigned array (ADR-0073)"
+    },
+    {
+      "name": "accept/statement-overflow-index-receipt-first",
+      "kind": "statement",
+      "minted": false,
+      "transparent_statement_hex": "d28455a2012604502e84ff5d1dacc5b30127287b10d7733fa119018a82587dd2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208155831bffffffffffffffff804901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c4526158bad2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c452614b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+      "expect": {
+        "result": "accept",
+        "receipt_index": 1,
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "note": "a receipt with the Forestrie header whose inclusion proof names index 2^64-1, which does not fit the 8 bytes of a leaf's position, first; the Forestrie receipt second: it does not verify and is ignored (ADR-0073)"
+    },
+    {
       "name": "reject/statement-foreign-receipt-only",
       "kind": "statement",
       "minted": false,

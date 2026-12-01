@@ -2195,7 +2195,10 @@ def grant_entry_digest(grant: dict) -> bytes:
 def _pairs_dict(pairs) -> dict:
     if not isinstance(pairs, list) or not all(isinstance(p, tuple) for p in pairs):
         raise Refused("receipt_malformed", "not a map")
-    return {k: v for k, v in pairs}
+    try:
+        return {k: v for k, v in pairs}
+    except TypeError:
+        raise Refused("receipt_malformed", "a map key that is not a hashable item") from None
 
 
 def receipt_parts(data: bytes) -> dict:
@@ -2243,6 +2246,8 @@ def inclusion_proof(parts: dict):
         raise Refused("receipt_malformed", "not [index, inclusion-path, ? ts-leaf-data]")
     if not all(isinstance(x, bytes) and len(x) == 32 for x in content[1]):
         raise Refused("receipt_malformed", "a path element that is not 32 bytes")
+    if content[0] + 1 >= 1 << 64:
+        raise Refused("receipt_malformed", "an index whose position does not fit 8 bytes")
     return content[0], content[1], content[2] if len(content) == 3 else b""
 
 

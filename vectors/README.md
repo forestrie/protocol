@@ -172,6 +172,8 @@ but decides nothing.
 |---|---|
 | `accept/statement-foreign-receipt-first` | another service's receipt first, the Forestrie receipt second: a verifier that takes the first receipt fails it |
 | `accept/statement-foreign-receipt-with-sealer-kid` | another service's receipt that carries the Forestrie sealer's `kid`, with the Forestrie receipt's header, proof and peak but its own signature, beside the Forestrie receipt: a verifier that picks by `kid` fails it |
+| `accept/statement-malformed-foreign-receipt-first` | a receipt that cannot be decoded (a map key that is an array) first, the Forestrie receipt second: a verifier that fails closed on an undecodable receipt can be griefed by a relayer |
+| `accept/statement-overflow-index-receipt-first` | a receipt whose proof names index 2^64-1, which does not fit a leaf's 8-byte position, first, the Forestrie receipt second: the same, for a receipt that parses but cannot be checked |
 | `reject/statement-foreign-receipt-only` | another service's receipt alone: none verifies |
 | `reject/statement-two-receipts-verify` | two receipts from the trusted sealer, the second without a `kid`: a verifier that stops at the first receipt that verifies, or picks by `kid`, fails it |
 | `reject/statement-minted-two-receipts` | an artifact a Forestrie registration service minted (`minted: true`), with the Forestrie receipt and another service's: exactly one verifies, which a third-party statement would accept, but a minted artifact carries exactly one receipt |

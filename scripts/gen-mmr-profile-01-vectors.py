@@ -394,6 +394,11 @@ def fixture():
     # Another service's receipt naming the Forestrie sealer's kid: s3's protected header, proof and peak,
     # signed by another key, so only its signature tells it apart.
     sealer_kid_foreign = receipt(ph, [proof(3, path3, s3_ts)], FOREIGN.sign(cv.sig_structure(ph, nodes[6])))
+    # Receipts a relayer can append to the unsigned 394 array that no verifier can decode or check: a map
+    # key that is an array, and an index that does not fit the 8 bytes of a leaf's position.
+    malformed_foreign = TAG18 + b"\x84" + enc(foreign_protected) + b"\xa1\x81\x01\x00" + NIL + enc(
+        FOREIGN.sign(cv.sig_structure(foreign_protected, foreign_peak)))
+    overflow_index = receipt(ph, [proof(2**64 - 1, [], s3_ts)], SEALER.sign(cv.sig_structure(ph, nodes[6])))
     # A second receipt of s3 from the trusted sealer, its protected header without a kid.
     nokid = peak_receipt_protected(kid=False)
     s3_receipt_nokid = receipt(nokid, [proof(3, path3, s3_ts)], SEALER.sign(cv.sig_structure(nokid, nodes[6])))
@@ -435,6 +440,18 @@ def fixture():
          "another service's receipt carrying the Forestrie sealer's kid, with the protected header, proof and "
          "peak of the Forestrie receipt but signed by its own key, first; the Forestrie receipt second: the kid "
          "decides nothing, the first does not verify under the trust root and is ignored (ADR-0073)"),
+        ("accept/statement-malformed-foreign-receipt-first", "statement",
+         transparent([malformed_foreign, s3_receipt]),
+         accept(receipt_index=1, entry_digest_hex=s3["entry_digest_hex"]),
+         "a receipt that cannot be decoded (a map key that is an array in its unprotected header) first, the "
+         "Forestrie receipt second: it does not verify, so it is ignored, and a verifier that fails closed on "
+         "it can be griefed by whoever appends one to the unsigned array (ADR-0073)"),
+        ("accept/statement-overflow-index-receipt-first", "statement",
+         transparent([overflow_index, s3_receipt]),
+         accept(receipt_index=1, entry_digest_hex=s3["entry_digest_hex"]),
+         "a receipt with the Forestrie header whose inclusion proof names index 2^64-1, which does not fit "
+         "the 8 bytes of a leaf's position, first; the Forestrie receipt second: it does not verify and is "
+         "ignored (ADR-0073)"),
         ("reject/statement-foreign-receipt-only", "statement", transparent([foreign]), reject("receipt_count"),
          "another service's receipt alone: no receipt verifies under the trust root (ADR-0073)"),
         ("reject/statement-two-receipts-verify", "statement", transparent([s3_receipt, s3_receipt_nokid]),

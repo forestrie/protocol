@@ -131,7 +131,7 @@ error type.
 | `inclusion_receipts` | verify the receipt for the `entry` as a Forestrie verifier does, with the entry-digest computed from the entry, never taken from the receipt (D10.5) |
 | `inclusion_paths` | as a producer, compute the path of `index` in the tree of `tree_size` nodes, refused when that size is not complete (D10.6) |
 | `path_bounds` | as a generic verifier, check `index_height(index) + len(path) ≤ 62` (D10.4), then compute the root |
-| `transparent_statements` | take the receipts at 394 (D5), recover the entry-digest from the artifact, and attribute the statement by verifying its receipts (ADR-0073, below) |
+| `transparent_statements` | take the receipts at 394 (D5), recover the entry-digest from the artifact, and attribute the statement by verifying its receipts ([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md), below) |
 
 | Reason | Where | Meaning |
 |---|---|---|
@@ -145,8 +145,8 @@ error type.
 | `vds_unsupported` | `inclusion_receipts` | `vds` absent, or not 3 (D7) |
 | `receipt_malformed` | `inclusion_receipts` | an attached payload, or one that is not nil (D10.2), more than one inclusion proof (D10.3), the -00 `{1, 2}` map form (D10.1), a path that is not an array, as the empty map `a0` written for an empty path is not, or a path element that is not 32 bytes |
 | `signature_invalid` | `inclusion_receipts`, `transparent_statements` | the signature does not verify over the peak the proof and the entry imply, as with tampered ts-leaf-data or another entry; or a Forestrie-Grant's owner signature does not verify over its payload |
-| `signature_malleable` | `inclusion_receipts`, `transparent_statements` | a receipt, or a Forestrie-Grant's owner signature, carrying the high-s twin (`s` > n/2) of an ES256 signature: it verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify (ADR-0073) |
-| `receipt_count` | `transparent_statements` | a Forestrie-Grant that does not carry exactly one receipt; any other transparent statement on which no receipt, or more than one, verifies under the trust root (ADR-0073) |
+| `signature_malleable` | `inclusion_receipts`, `transparent_statements` | a receipt, or a Forestrie-Grant's owner signature, carrying the high-s twin (`s` > n/2) of an ES256 signature: it verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify ([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)); for the owner signature the rule is the specification's low-s rule for every ES256 signature ([log-authority-and-grants.md](../spec/log-authority-and-grants.md) §2.3) |
+| `receipt_count` | `transparent_statements` | a Forestrie-Grant that does not carry exactly one receipt; any other transparent statement on which no receipt, or more than one, verifies under the trust root ([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)) |
 | `grant_payload_mismatch` | `transparent_statements` | a Forestrie-Grant whose `-65538` fields do not hash to its signed payload, or are absent, not a byte string (an array of integers is not one) or not deterministic CBOR, or are not at their fixed widths (keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned integers: [grant-and-leaf-format.md](grant-and-leaf-format.md) section 6); the fields sit in the unsigned header and carry log authority, so a verifier checks their widths and recomputes the inner hash from them (D3), as a field one byte off its width can still concatenate to the signed preimage |
 
 Under D2, an untagged statement and its tagged form give one entry-digest,
@@ -156,8 +156,8 @@ different digests. A protected header whose keys are out of order is
 admitted and hashed as submitted.
 
 In `transparent_statements`, receipts are attributed by the rule of
-protocol ADR-0073 (amends ADR-0072 D5), which arrives with the
-specification PR. A Forestrie-Grant, and any artifact a Forestrie
+protocol [ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)
+(amends ADR-0072 D5). A Forestrie-Grant, and any artifact a Forestrie
 registration service mints, carries exactly one receipt at 394, and any
 other count is refused with `receipt_count`. A `statement` row says which
 rule applies with `minted`: `true` for an artifact a Forestrie registration

@@ -98,8 +98,8 @@ A CBOR map with integer keys, verified against the codec.
 | `1` | `logId` | bstr, 32 bytes | The 16-byte UUID occupies the **low** 16 bytes |
 | `2` | `ownerLogId` | bstr, 32 bytes | Same padding |
 | `3` | `grant` (flags) | bstr, left-padded to 8 bytes | §3 |
-| `4` | `maxHeight` | uint | Entry ceiling |
-| `5` | `minGrowth` | uint | |
+| `4` | `maxHeight` | uint, 64-bit | Entry ceiling; packed as 8 bytes (§4) |
+| `5` | `minGrowth` | uint, 64-bit | Packed as 8 bytes (§4) |
 | `6` | `grantData` | bstr | The target's authority key |
 
 **Keys `7` and `8` are rejected on sight** in both the payload and response
@@ -145,11 +145,20 @@ refuses with `grant_payload_mismatch` a grant whose fields do not hash to its
 signed payload, are absent, are not a byte string (an array of integers is not
 one), are not deterministic CBOR, or are off the fixed widths of the grant and
 leaf format: keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5
-unsigned 64-bit integers. A field one byte off its width can still
-concatenate to the signed preimage, so the widths are checked, not inferred.
-The owner's ES256 signature over the payload must be low-s, and a high-s twin
-is refused with `signature_malleable`
-([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4.3).
+unsigned 64-bit integers. These are the fixed widths of the grant entry
+format (§4), so a field off its width cannot be the signed preimage. The
+authority question of [rules/platform.md](../rules/platform.md) P3 is answered
+from these unsigned fields, so they must be exactly what was signed, not bytes
+that only concatenate to it.
+
+Every ES256 signature a Forestrie verifier checks is low-s, so the owner's
+ES256 signature over the payload is too, and a high-s twin is refused with
+`signature_malleable`
+([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §1.3, §4.3). A
+KS256 owner signature is already low-s through the recovery rule of
+[checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4, layer A. A
+Custodian root signs with the key its `kid` resolves to, and is held to
+whichever of the two rules that key's algorithm falls under.
 
 **A grant is an "other application" entry.** In the vocabulary of
 [-01 §4.1](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01#section-4.1)

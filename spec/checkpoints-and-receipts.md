@@ -467,11 +467,11 @@ the rule is stated (§1.3 and §4 above).
 | `crit_invalid` | `crit` is not a non-empty array of labels that are all present in the protected header. Checked before support (§1.3) |
 | `crit_unsupported` | `crit` lists a label, present in the header, that the verifier does not implement (§1.3) |
 | `signature_invalid` | The signature does not verify over the peak the proof and the entry imply (tampered ts-leaf-data, or another entry), or a Forestrie-Grant's owner signature does not verify over its payload (§4, layer A) |
-| `signature_malleable` | The signature is a malleable form, such as a high-s ES256 signature (§1.3) |
+| `signature_malleable` | A receipt, or a Forestrie-Grant's owner signature, carries the high-s twin (`s` above n/2) of an ES256 signature. It verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify (§1.3, §4; ADR-0073) |
 | `signed_size_missing`, `signed_size_mismatch` | The protected header has no `tree-size-2`, or its `tree-size-2` is not the size the proofs reach; for a relayed chain, not the last step's (§1.2, §1.3) |
 | `chain_not_contiguous` | A relayed step's `tree-size-1` is not the previous step's `tree-size-2`, or the first step's is not the verifier's trusted base (§1.2) |
 | `shortest_form`, `key_order`, `duplicate_key`, `trailing_bytes`, `truncated`, `key_beyond_int64`, `invalid_utf8`, `indefinite_length`, `malformed` | A protected header, or an item under an unread label, breaks the deterministic-encoding rules of §1.3 (a head not in shortest form, keys not in bytewise order, a duplicate key, bytes left over or missing, an integer label outside int64, invalid UTF-8, an indefinite length, any other fault) |
-| `grant_payload_mismatch` | The `-65538` fields of a Forestrie-Grant do not hash to its signed payload. The fields sit in the unprotected header and carry log authority, so a grant verifier recomputes the inner hash from them ([log-authority-and-grants.md](./log-authority-and-grants.md); ADR-0072 D3) |
+| `grant_payload_mismatch` | A Forestrie-Grant's `-65538` fields do not hash to its signed payload, or are absent, not a byte string, not deterministic CBOR, or off the fixed widths of the grant and leaf format (keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned 64-bit integers). The fields sit in the unprotected header and carry log authority, so a grant verifier checks their widths and recomputes the inner hash from them ([log-authority-and-grants.md](./log-authority-and-grants.md); ADR-0072 D3) |
 
 Receipts of consistency keep the form [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md)
 D1 to D8 specify, unchanged, with the `vds` comparison of ADR-0072 D7 added

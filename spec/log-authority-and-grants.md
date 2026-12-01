@@ -140,8 +140,15 @@ refuses any other count with `receipt_count`
 its own proof, so a verifier needs nothing from the operator to check it.
 
 The `-65538` fields sit in the unprotected header and carry log authority, so
-a grant verifier recomputes the inner hash from them and refuses a grant whose
-fields do not hash to its signed payload with `grant_payload_mismatch`
+a grant verifier checks them and recomputes the inner hash from them. It
+refuses with `grant_payload_mismatch` a grant whose fields do not hash to its
+signed payload, are absent, are not a byte string (an array of integers is not
+one), are not deterministic CBOR, or are off the fixed widths of the grant and
+leaf format: keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5
+unsigned 64-bit integers. A field one byte off its width can still
+concatenate to the signed preimage, so the widths are checked, not inferred.
+The owner's ES256 signature over the payload must be low-s, and a high-s twin
+is refused with `signature_malleable`
 ([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4.3).
 
 **A grant is an "other application" entry.** In the vocabulary of

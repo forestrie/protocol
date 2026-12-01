@@ -1029,11 +1029,13 @@ def _signer_labels(content: bytes):
     """The protected header's labels the signer and statement-type reads use, read decode-free (spec
     section 8.2): the map's entries are walked by extent (_item_end), and only the values of labels 1, 3
     and 4 are decoded, so text, labels or nesting anywhere else in the header, however deep, cannot stop
-    the read. Returns None for content that is not a map; a value that does not decode is left out."""
+    the read. Returns None for content that is not a map; a value that does not decode is left out.
+    It raises ValueError when alg or kid is repeated, or when an entry's extent cannot be found, so
+    the statement is attributed to nobody (section 8.2)."""
     major, n, off = _lenient_head(content, 0)
     if major != 5:
         return None
-    labels, read = {}, 0
+    labels, seen, read = {}, set(), 0
     while (n is None and content[off:off + 1] != b"\xff") or (n is not None and read < n):
         key_at, off = off, _item_end(content, off)
         value_at, off = off, _item_end(content, off)
@@ -1041,6 +1043,9 @@ def _signer_labels(content: bytes):
         if content[key_at] >> 5 != 0:
             continue
         label = _lenient_item(content, key_at)[0]
+        if label in (1, 4) and label in seen:
+            raise ValueError(f"protected header label {label} is repeated")
+        seen.add(label)
         if label in (1, 3, 4):
             try:
                 labels[label] = _lenient_item(content, value_at)[0]

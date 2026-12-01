@@ -624,6 +624,11 @@ def statements_fixture():
     protected_simple_label = stranger_with_label(b"\xf5", b"\x01")
     protected_nesting_17 = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 17 + b"\x00")
     protected_deeply_nested = stranger_with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 2000 + b"\x00")
+    # A repeated alg, the first -7 and the second KS256 (a last-wins read would name the stranger), and
+    # a trailing entry whose value is missing, after alg and kid (a read that stops at kid would name them).
+    protected_duplicate_alg = sign_statement(b"\xa4\x01\x26" + other_protected[1:], other_payload, stranger)
+    protected_entry_cut_short = sign_statement(b"\xa4" + other_protected[1:] + b"\x3a\x00\x01\x11\x6f",
+                                               other_payload, stranger)
     ab_tag18_long = b"\xd8\x12" + ab_bytes
     # Preimages a log could anchor as given, which are no strict data-hash form: trailing bytes after the
     # signature, a fifth element, and bytes in which no COSE_Sign1 elements can be located.
@@ -968,6 +973,22 @@ def statements_fixture():
          "cose_sign1_hex": protected_deeply_nested.hex(), "anchored": anchored(protected_deeply_nested),
          "expect": {"publications": [pub(protected_deeply_nested, D_AB.struct_hash, "flag:malformed-entry",
                                          stranger)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-duplicate-alg", "rule": "1b",
+         "note": "the stranger's statement whose protected header holds alg twice, -7 then KS256: a label twice "
+                 "is a form fault, so the tag is flagged malformed-entry, and the signer read does not choose "
+                 "between the two, so the tag is attributed to nobody, whichever alg comes first or last",
+         "cose_sign1_hex": protected_duplicate_alg.hex(), "anchored": anchored(protected_duplicate_alg),
+         "expect": {"publications": [pub(protected_duplicate_alg, D_AB.struct_hash, "flag:malformed-entry", None)],
+                    "route": "refused:protected_header_invalid"}},
+        {"name": "flag/tag-in-statement-with-protected-entry-cut-short", "rule": "1b",
+         "note": "the stranger's statement whose protected header ends in a label with no value, after alg and "
+                 "kid: an entry whose extent cannot be found leaves the signer read with nothing to attribute "
+                 "to, though alg and kid come before it, so the tag is flagged malformed-entry, attributed to "
+                 "nobody",
+         "cose_sign1_hex": protected_entry_cut_short.hex(), "anchored": anchored(protected_entry_cut_short),
+         "expect": {"publications": [pub(protected_entry_cut_short, D_AB.struct_hash, "flag:malformed-entry",
+                                         None)],
                     "route": "refused:protected_header_invalid"}},
         {"name": "flag/delegation-anchored-as-given-untagged", "rule": "1b",
          "note": "delegation/D_AB's bare bytes, without tag 18, anchored as given rather than through their "

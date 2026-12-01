@@ -151,14 +151,12 @@ authority question of [rules/platform.md](../rules/platform.md) P3 is answered
 from these unsigned fields, so they must be exactly what was signed, not bytes
 that only concatenate to it.
 
-Every ES256 signature a Forestrie verifier checks is low-s, so the owner's
-ES256 signature over the payload is too, and a high-s twin is refused with
-`signature_malleable`
-([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §1.3, §4.3). A
-KS256 owner signature is already low-s through the recovery rule of
-[checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4, layer A. A
-Custodian root signs with the key its `kid` resolves to, and is held to
-whichever of the two rules that key's algorithm falls under.
+A grant's leaf binds its fields (the inner hash), not the owner's signature,
+so the owner's ES256 signature need not be low-s: a high-s twin changes
+neither the leaf nor any receipt count. Low-s is a rule of receipts
+([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4), not of every
+ES256 signature: a session-key entry's signature is a plain WebCrypto P-256
+signature with none.
 
 **A grant is an "other application" entry.** In the vocabulary of
 [-01 §4.1](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01#section-4.1)

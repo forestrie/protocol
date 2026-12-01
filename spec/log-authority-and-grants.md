@@ -160,8 +160,8 @@ so the owner's signature, ES256 or KS256, need not be low-s: a high-s twin
 changes neither the leaf nor any receipt count, and a KS256 owner's recovers
 to the same address. Low-s is a rule of receipts
 ([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4), not of every
-ES256 signature: a session-key entry's signature is a plain WebCrypto P-256
-signature with none.
+signature: a spec section states it per signature where it applies, and a
+grant's owner signature is not held to it.
 
 **A grant is an "other application" entry.** In the vocabulary of
 [-01 §4.1](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01#section-4.1)

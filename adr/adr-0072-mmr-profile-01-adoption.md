@@ -3,7 +3,7 @@ id: adr-0072-mmr-profile-01-adoption
 title: "Forestrie adopts COSE Receipts for MMRs, draft -01"
 status: accepted
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-01
 categories: [WIRE-FORMAT, VERIFICATION, CHECKPOINTS, ADMISSION, UNIVOCITY, ARBOR, CANOPY, PROTOCOL]
 amends: [adr-0045-receipt-verify-offline-contract, adr-0065-endorsed-session-key-admission, adr-0066-sec-signed-checkpoint-size]
 supersedes: [adr-0068-checkpoint-envelope-canonicalisation-exception]
@@ -146,8 +146,8 @@ it is nil.
 - **The envelope is strict.** Admission requires the outer COSE_Sign1 in
   shortest form: definite lengths, shortest-form heads, exactly four
   elements and no trailing bytes. A non-shortest array head (`98 04`) is
-  refused. The protected header must be well-formed CBOR and a map with no
-  duplicate labels.
+  refused. The protected header must be valid CBOR, a map with no duplicate
+  labels ([Amendment A1](#amendments-to-this-adr) says what valid means).
 - **The contents are hashed as submitted.** Admission does not require
   key order inside a submitted protected header or payload, because the
   digest covers them as the byte strings submitted. A Forestrie format
@@ -396,6 +396,25 @@ These follow from -01 without a choice, and are stated once:
 - **ARC-0019** §5.1 (the idtimestamp at `-65537`), §5.2 (the map-form
   proof and an attached payload) and §5.3 (the leaf) are superseded by D1,
   D3, D5 and D10.
+
+## Amendments to this ADR
+
+- **A1, 2026-12-01 (D2: a strict statement's protected header is valid
+  CBOR).** Robin ruled it on the protocol#35 review (decision V33). D2
+  admitted any well-formed protected header that is a map with no duplicate
+  labels. A header is now admitted only when it is valid CBOR: a map whose
+  labels are integers or text strings (a simple value such as `true`, a
+  float, a byte string or a tag is not a label), whose text strings are all
+  valid UTF-8, with nothing nested deeper than 16 (a label's value is
+  depth 0, and each item a container or tag holds is one deeper, as D6
+  counts it), and with no label twice. Anything else is refused with
+  `protected_header_invalid`. Head lengths and key order inside the header
+  stay the signer's, and the unprotected header is still not decoded. The
+  rule is stated in
+  [leaf-admission-and-session-endorsement.md](../spec/leaf-admission-and-session-endorsement.md)
+  §5.5 and pinned by the `reject/protected-*` rows of
+  `mmr-profile-01.json` (`protected-simple-label`, `-float-label`,
+  `-nesting-17`, `-invalid-utf8`).
 
 ## Terms
 

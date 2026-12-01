@@ -289,12 +289,6 @@ ERC-1271 check unchanged, because its format belongs to the contract.
 [spec/checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md) §4
 states the rule.
 
-The rule applies to the signatures a receipt verifier checks: the receipt's
-own and, under a KS256 root, its label-1000 certificate's. A grant owner's
-KS256 or ES256 signature is not held to it: the grant leaf binds the owner's
-fields, not the signature bytes, so a high-s owner signature that recovers
-is accepted.
-
 ## References
 
 - [COSE receipts MMR profile](https://datatracker.ietf.org/doc/draft-bryce-cose-receipts-mmr-profile/)

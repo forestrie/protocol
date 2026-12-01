@@ -409,7 +409,10 @@ These follow from -01 without a choice, and are stated once:
   depth 0, and each item a container or tag holds is one deeper, as D6
   counts it), and with no label twice. Anything else is refused with
   `protected_header_invalid`. Head lengths and key order inside the header
-  stay the signer's, and the unprotected header is still not decoded. The
+  stay the signer's, and the unprotected header is still not decoded. Valid
+  means this list and no more, not every condition of RFC 8949 section 5: a
+  nested map may repeat a key, a tag's content is not checked against its
+  number, and a label may lie beyond int64. The
   rule is stated in
   [leaf-admission-and-session-endorsement.md](../spec/leaf-admission-and-session-endorsement.md)
   §5.5 and pinned by the `reject/protected-*` rows of

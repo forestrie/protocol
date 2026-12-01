@@ -261,6 +261,17 @@ def statements():
          "not as a duplicate of another simple value"),
         ("reject/protected-float-label", b"\x84" + bstr_raw(with_label(b"\xf9\x3e\x00", b"\x01")) + b"\xa0" + payload_item
          + sig_item, reject("protected_header_invalid"), "the label 1.5 (f9 3e00): a float is not a label"),
+        ("reject/protected-bstr-label", b"\x84" + bstr_raw(with_label(b"\x41\x00", b"\x01")) + b"\xa0" + payload_item
+         + sig_item, reject("protected_header_invalid"),
+         "the label h'00', a byte string: labels are integers or text strings, so a byte string is not a label"),
+        ("reject/protected-tag-label", b"\x84" + bstr_raw(with_label(b"\xc1\x05", b"\x01")) + b"\xa0" + payload_item
+         + sig_item, reject("protected_header_invalid"),
+         "the label 1(5), the integer 5 under tag 1: a tagged item is not a label, and the tag is not stripped"),
+        ("reject/protected-chunked-text-split-code-point",
+         b"\x84" + bstr_raw(with_label(b"\x7f\x61\xc3\x61\xa9\xff", b"\x01")) + b"\xa0" + payload_item + sig_item,
+         reject("protected_header_invalid"),
+         "a label that is an indefinite-length text string of two chunks, c3 and a9, which join to a valid "
+         "code point (U+00E9) that neither chunk holds: each chunk is a text string and is checked on its own"),
         ("reject/webauthn-alg", webauthn, reject("webauthn_entry_unsupported"),
          "an entry whose own alg is -65800: its signer could not be verified from committed bytes (D4)"),
     ]

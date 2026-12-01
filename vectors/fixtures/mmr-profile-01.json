@@ -479,6 +479,33 @@
       "note": "the label 1.5 (f9 3e00): a float is not a label"
     },
     {
+      "name": "reject/protected-bstr-label",
+      "statement_hex": "845818a3012604502e84ff5d1dacc5b30127287b10d7733f410001a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the label h'00', a byte string: labels are integers or text strings, so a byte string is not a label"
+    },
+    {
+      "name": "reject/protected-tag-label",
+      "statement_hex": "845818a3012604502e84ff5d1dacc5b30127287b10d7733fc10501a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "the label 1(5), the integer 5 under tag 1: a tagged item is not a label, and the tag is not stripped"
+    },
+    {
+      "name": "reject/protected-chunked-text-split-code-point",
+      "statement_hex": "84581ca3012604502e84ff5d1dacc5b30127287b10d7733f7f61c361a9ff01a04b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
+      "expect": {
+        "result": "reject",
+        "reason": "protected_header_invalid"
+      },
+      "note": "a label that is an indefinite-length text string of two chunks, c3 and a9, which join to a valid code point (U+00E9) that neither chunk holds: each chunk is a text string and is checked on its own"
+    },
+    {
       "name": "reject/webauthn-alg",
       "statement_hex": "845819a2013a0001010704502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920315840dc3c71ae55c9c07507472a635475d0f049edd29421ecfa7ffb3d3c989978c6c31a2ea6b923b5b7cefbe421df24c3ec4a44a4ec65fdcecb87e9d932e71e1955ab",
       "expect": {

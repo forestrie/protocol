@@ -400,7 +400,7 @@ These follow from -01 without a choice, and are stated once:
 ## Amendments to this ADR
 
 - **A1, 2026-12-01 (D2: a strict statement's protected header is valid
-  CBOR).** Owner ruling on the review of protocol#35. D2
+  CBOR).** D2
   admitted any well-formed protected header that is a map with no duplicate
   labels. A header is now admitted only when it is valid CBOR: a map whose
   labels are integers or text strings (a simple value such as `true`, a

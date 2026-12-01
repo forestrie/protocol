@@ -1008,6 +1008,34 @@
       "peak_index": 10
     },
     {
+      "name": "reject/entry-at-interior-index-with-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca12081582f83058158204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "the entry at index 3 checked against a proof at interior index 5, its parent, carrying the entry's own ts-leaf-data: ts-leaf-data on an interior-node proof is malformed (D10.1), whatever its shape, before it is read"
+    },
+    {
+      "name": "reject/entry-at-interior-index-without-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca12081582582058158204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff041f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "ts_leaf_data_unsupported"
+      },
+      "note": "the entry at index 3 checked against a proof at interior index 5 with no ts-leaf-data: an entry is a leaf, so its check reads ts-leaf-data and the absent value is unsupported (D1); no separate leaf-index check is needed"
+    },
+    {
       "name": "reject/short-path-element",
       "entry": {
         "kind": "statement",

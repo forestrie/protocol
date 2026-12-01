@@ -461,6 +461,16 @@ def fixture():
          receipt(ph, [proof(10, [])], peak_sigs[10]).hex(), reject("ts_leaf_data_unsupported"),
          "the peak receipt of leaf peak 10 with its ts-leaf-data left out: a peak receipt of a leaf peak is held "
          "to the leaf rule, so the absent ts-leaf-data is unsupported (D1), as for any leaf"),
+        ("reject/entry-at-interior-index-with-ts-leaf-data", entry_ref(s3), mint(5, ts=s3_ts),
+         reject("receipt_malformed"),
+         "the entry at index 3 checked against a proof at interior index 5, its parent, carrying the entry's own "
+         "ts-leaf-data: ts-leaf-data on an interior-node proof is malformed (D10.1), whatever its shape, before "
+         "it is read"),
+        ("reject/entry-at-interior-index-without-ts-leaf-data", entry_ref(s3), mint(5),
+         reject("ts_leaf_data_unsupported"),
+         "the entry at index 3 checked against a proof at interior index 5 with no ts-leaf-data: an entry is a "
+         "leaf, so its check reads ts-leaf-data and the absent value is unsupported (D1); no separate leaf-index "
+         "check is needed"),
         ("reject/short-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1][:31]]), reject("receipt_malformed"),
          "a 31-byte path element"),
         ("reject/long-path-element", entry_ref(s3), mint(3, path=[path3[0], path3[1] + b"\x00"]),

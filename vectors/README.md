@@ -21,7 +21,7 @@ receipts go on verifying ([Golden grant receipt](#golden-grant-receipt)).
 | Golden grant receipt | `golden/grant-genesis.cbor`, `golden/grant-receipt.cbor`, `golden/manifest.json` | a complete offline verification from a forest genesis document to a sealed grant |
 | Burial bundle | `golden/burial/sth-000{0,1,2,3}.cbor`, `golden/burial/burial-receipt.cbor`, `golden/burial/manifest.json` | a retained checkpoint chain and a receipt whose peak the log has since buried |
 | Delegate-key voucher | `fixtures/delegate-key-voucher.json` | the registrar voucher's claims map, including claim 4 (`notAfter`), and its expiry rule |
-| KS256 low-s | `fixtures/ks256-low-s.json` | the `s` bound applied to a KS256 signature of a receipt or a statement that a verifier recovers (a grant owner's is not held to it) |
+| KS256 low-s | `fixtures/ks256-low-s.json` | the `s` bound applied to a receipt's KS256 signature that a verifier recovers (a grant owner's signature is not held to it) |
 | Payment nonce | `fixtures/payment-nonce.json` | the nonce that ties a payment to the grant, onboarding or credit purchase it pays for, and the preimages no request derives |
 | Delegated-payment binding | `fixtures/erc7710-leaf-salt-v1.json` | which delegation in a receipt binds a payment, the `Transfer` it pairs with, and the request it pays |
 | Delegated-spend statements | `fixtures/erc7710-statements.json` | the ERC-7710 delegation hash a statement carries, the delegation statement's bytes, the leaf the on-chain publication check rebuilds, and the auditor's verdict on every tagged hash |

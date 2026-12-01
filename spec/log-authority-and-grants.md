@@ -122,16 +122,39 @@ anchor the session-key endorsement verifies under.
 ### 2.3 The transparent statement wrapper
 
 A completed grant is a COSE Sign1 whose payload is the SHA-256 of the inner
-grant, with the grant itself and its proof of inclusion carried alongside:
+grant, with the grant itself and its receipt carried alongside:
 
 | Label | Header | Contents |
 |---|---|---|
 | `-65538` | Unprotected | The full inner grant bytes |
-| `-65537` | Unprotected | The assigned idtimestamp |
-| `396` | Unprotected | The inclusion receipt |
+| `394` | Unprotected | The receipts: an array holding **exactly one** receipt of inclusion |
 
-This is why a sealed grant is **self-authenticating**: it carries its own
-proof, so a verifier needs nothing from the operator to check it.
+The assigned idtimestamp is not a header. The receipt's inclusion proof
+carries it, committed in the leaf as ts-leaf-data
+([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4). Label
+`-65537`, which carried it, is retired and its number is not reassigned.
+
+A Forestrie-Grant carries exactly one receipt at `394`, and a grant verifier
+refuses any other count with `receipt_count`
+([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)). This is why a sealed grant is **self-authenticating**: it carries
+its own proof, so a verifier needs nothing from the operator to check it.
+
+The `-65538` fields sit in the unprotected header and carry log authority, so
+a grant verifier checks them and recomputes the inner hash from them. It
+refuses with `grant_payload_mismatch` a grant whose fields do not hash to its
+signed payload, are absent, are not a byte string (an array of integers is not
+one), are not deterministic CBOR, or are off the fixed widths of the grant and
+leaf format: keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5
+unsigned 64-bit integers. A field one byte off its width can still
+concatenate to the signed preimage, so the widths are checked, not inferred.
+The owner's ES256 signature over the payload must be low-s, and a high-s twin
+is refused with `signature_malleable`
+([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4.3).
+
+**A grant is an "other application" entry.** In the vocabulary of
+[-01 §4.1](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01#section-4.1)
+a grant is not a SCITT Signed Statement. It is committed as the packed fields
+of §4, not as a COSE object, and its entry-digest is the inner hash.
 
 ## 3. Flags
 
@@ -166,16 +189,31 @@ grant at all.
 ## 4. The commitment
 
 The chain does not store grants. It stores a commitment, and the log stores a
-leaf:
+leaf. A grant's **entry-digest** is the SHA-256 of its packed fields, the
+inner hash, and the leaf is the -01 leaf over that digest, at the grant's
+node position:
 
 ```
-inner       = logId(32) ‖ grant(32) ‖ maxHeight(8) ‖ minGrowth(8)
-                        ‖ ownerLogId(32) ‖ grantData(variable)
+inner        = logId(32) ‖ grant(32) ‖ maxHeight(8) ‖ minGrowth(8)
+                         ‖ ownerLogId(32) ‖ grantData(variable)
 
-commitment  = SHA-256( idtimestamp(8, big-endian) ‖ SHA-256( inner ) )
+entry-digest = SHA-256( inner )
+ts-leaf-data = 0x01 ‖ idtimestamp           ; 9 bytes, idtimestamp big-endian
+commitment   = SHA-256( 0x00 ‖ be8(index + 1) ‖ SHA-256(ts-leaf-data)
+                        ‖ entry-digest )
 ```
 
-Three properties of the commitment to note:
+`index` is the node index at which the leaf is stored, never the leaf ordinal.
+The contract rebuilds the commitment from calldata: the proof's node index,
+and the grant's idtimestamp (`grantIDTimestampBe`), from which it builds
+ts-leaf-data (`0x01 ‖ idtimestamp`) itself. The leaf formula is the one stated for
+every Forestrie leaf in
+[checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4, layer C.
+
+Four properties of the commitment to note:
+
+- **It binds its position.** The leaf commits the node position, so a grant
+  appended at the wrong node cannot verify.
 
 - **The flags widen.** `grant` is 8 bytes on the wire and **32 bytes** in the
   commitment preimage. The request-code band in the high bits is therefore

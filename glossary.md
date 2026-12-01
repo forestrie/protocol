@@ -10,15 +10,43 @@ hosting and product vocabulary is not protocol and is not defined here.
 **MMR (Merkle Mountain Range)**:
 The append-only tree a Forestrie log is. Entries are leaves; the tree is never
 rewritten, only extended. The receipt and proof profile is
-[draft-bryce-cose-receipts-mmr-profile](https://datatracker.ietf.org/doc/draft-bryce-cose-receipts-mmr-profile/).
+[draft-ietf-scitt-receipts-mmr-profile-01](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01)
+("-01"), adopted by [ADR-0072](adr/adr-0072-mmr-profile-01-adoption.md).
 _Avoid_: "the Merkle root" — an MMR has a set of peaks, not one root.
 
 **Entry (leaf)**:
-One record in a log: the content hash the sequencer commits, bound to an
-idtimestamp. "Entry" is the record; "leaf" is its position in the MMR. A
-statement entry commits the exact registered COSE bytes; a grant entry commits
-the grant.
+One record in a log, committed as its **entry-digest** at its position, with
+the sequencer's ts-leaf-data. "Entry" is the record; "leaf" is its node in the
+MMR. The log does not commit the exact registered bytes: a statement entry
+commits the data-hash of its COSE_Sign1, a grant entry the inner hash of its
+packed fields.
 _Avoid_: "record" or "event" for the same thing.
+
+**Entry-digest**:
+The digest of an entry that a leaf commits. For a Signed Statement it is the
+data-hash of -01 §4.1: SHA-256 over tag 18, the protected header, the empty
+unprotected map, the payload and the signature, as submitted. For a grant it is
+SHA-256 of the packed grant fields, the inner hash. The same statement has one
+entry-digest tagged or untagged, whatever its unprotected header holds
+([leaf-admission-and-session-endorsement.md](spec/leaf-admission-and-session-endorsement.md)
+§2.1).
+_Avoid_: "content hash" (the retired name, which hashed the exact bytes
+submitted).
+
+**ts-leaf-data**:
+The bytes the sequencer fixes at append and the leaf commits. In a Forestrie log
+it is exactly `0x01` followed by the 8-byte idtimestamp, and the receipt's
+inclusion proof carries it. Forestrie verifiers read it strictly
+(`ts_leaf_data_unsupported`); only the bare MMR primitives treat it as opaque.
+
+**Leaf value**:
+The hash stored at a leaf node:
+`SHA-256( 0x00 ‖ be8(index + 1) ‖ SHA-256(ts-leaf-data) ‖ entry-digest )`,
+where `index` is the node index at which the leaf is stored, never its ordinal.
+It binds the entry, the sequencer's data and the position
+([checkpoints-and-receipts.md](spec/checkpoints-and-receipts.md) §4).
+_Avoid_: "leaf hash" without saying which inputs; the older leaf
+`SHA-256(idtimestamp ‖ SHA-256(bytes))` carried no position.
 
 **Accumulator (peak set)**:
 The set of MMR peaks at a given log size: the log's committed state at that
@@ -67,7 +95,8 @@ time component, a sequence number and a device or shard id. Monotone and
 time-ordered; `unixMs = (idtimestamp >> 24) + epoch × (2^40 − 1)`, current
 epoch 1 ([checkpoints-and-receipts.md](spec/checkpoints-and-receipts.md) §5).
 It is what an endorsement's validity window is checked against offline. A
-receipt does not carry it; the leaf hash binds it.
+receipt carries it, in bytes 1 to 8 of its inclusion proof's ts-leaf-data,
+and the leaf value commits it.
 _Avoid_: deriving ordering from a signature time — only the idtimestamp orders.
 
 **Exclusion trie**:
@@ -81,7 +110,7 @@ the only credential, which is why admission is the sole leaf-signer enforcement
 point.
 
 **Sequencer**:
-The component that assigns idtimestamps and content-hashes entries into the log.
+The component that assigns idtimestamps and appends each entry's entry-digest into the log.
 It never inspects an entry's signer.
 
 **Sealer**:
@@ -310,11 +339,11 @@ _Avoid_: describing it as a fork or a rewrite — the contract refuses those
 
 **Checkpoint (format v3) / consistency receipt**:
 The sealed checkpoint object: a `COSE_Sign1`, tagged (CBOR tag 18) as the
-sealer emits it, in the shape of a draft-bryce **Receipt of Consistency** —
-protected header `{1: alg, 395: 3, -65933: tree-size-2}` signing the size
-it proves to, a detached payload, one consistency proof from the massif
-boundary to this seal, and (in the unprotected header)
-pre-signed peak receipts and, when delegated, the on-chain delegation proof
+sealer emits it, in the shape of a -01 **Receipt of Consistency** —
+protected header `{1: alg, 395: 3, -65933: tree-size-2}` in bytewise key
+order, signing the size it proves to, a detached payload, one consistency
+proof from the massif boundary to this seal, and (in the unprotected header)
+the complete peak receipts and, when delegated, the on-chain delegation proof
 and the certificate. It is directly publishable.
 _Avoid_: "sibling proof document" (there is none); "MMRState checkpoint" (the
 v2 format, removed).
@@ -330,10 +359,13 @@ from the proof and verifies the signature against it.
 _Avoid_: "sha256 commitment" (an earlier form).
 
 **Peak inclusion receipt**:
-One detached-payload `COSE_Sign1` per accumulator peak, pre-signed by the
-sealing key and carried in the checkpoint at `-65931`. Any holder of the
-checkpoint + replicated log data can attach an inclusion proof and mint a
-receipt for any entry without the signing key.
+A complete receipt of inclusion with an empty path, one per accumulator peak,
+pre-signed by the sealing key and carried in the checkpoint at `-65931` in
+accumulator order. It has a detached payload (the peak) and protected header
+`{1: alg, 4: kid, 395: 3}`. Any holder of the checkpoint + replicated log data
+can replace its inclusion proof with an entry's and mint a receipt for any
+entry without the signing key. The sealer signs a receipt of inclusion only in
+this form.
 _Avoid_: conflating with the checkpoint's own consistency receipt.
 
 **On-chain delegation proof**:
@@ -436,7 +468,7 @@ plain verify.
 _Avoid_: using it as the envelope header label; that reuse is a recorded defect.
 
 **Leaf-signer enforcement point**:
-SCRAPI admission, and nothing else. The sequencer content-hashes, the sealer
+SCRAPI admission, and nothing else. The sequencer takes each entry's entry-digest, the sealer
 verifies leases, the publisher lifts proofs, and the contract verifies the root
 and delegation — **none of them inspects an entry's signer**. A client-side
 pre-flight must agree with admission but never substitutes for it.
@@ -513,9 +545,10 @@ nearer the root pins a transfer.
 **Offline receipt verification**:
 Cryptographic verification of a SCITT COSE receipt using only captured bytes
 (the forest genesis document or another trust root, receipt CBOR, grant or
-statement context, the idtimestamp). Layers A–C: receipt signature vs the
-trust root the caller holds, MMR inclusion (header 396), leaf binding (grant
-commitment or statement content hash + idtimestamp). No network during the
+statement context). Layers A–C: receipt signature vs the trust root the caller
+holds, MMR inclusion (header 396), leaf binding (the leaf value rebuilt from
+the grant commitment or statement entry-digest, the position and the proof's
+ts-leaf-data). No network during the
 verify step. Layer D (on-chain tip canonicality) is out of scope. See
 [checkpoints-and-receipts.md](spec/checkpoints-and-receipts.md) §4 and
 [ADR-0045](adr/adr-0045-receipt-verify-offline-contract.md).

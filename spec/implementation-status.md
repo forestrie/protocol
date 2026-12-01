@@ -17,6 +17,38 @@ the code and the specification agree.
 Nothing in this document changes what a receipt, a grant or a trust root
 means. It records distance from the specification, not decisions about it.
 
+## The move to the -01 profile
+
+The specification describes the receipt and proof profile of
+[draft-ietf-scitt-receipts-mmr-profile-01](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01)
+("-01"), adopted by [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md). Every implementation below still builds or verifies
+the earlier -00 shapes until its cutover, and each row says what that is. The
+-00 shapes, kept here as history so a reader can tell what a -00 receipt
+holds:
+
+- the leaf `SHA-256(idtimestamp ‖ SHA-256(statement bytes))`, over the exact
+  registered bytes, with the idtimestamp supplied beside the receipt or
+  carried in the header `-65537`;
+- the inclusion proof as a `{1: mmrIndex, 2: path}` map, with the peak
+  optionally attached as the payload;
+- receipts at label `396` of a transparent statement;
+- map keys in length-first order in the checkpoint envelope, under the
+  exception of the superseded ADR-0068;
+- the session-key endorsement in the unprotected header at `-65801`.
+
+A -00 receipt verifies only with the pinned -00 releases (`@forestrie/receipt-verify`
+3.3.x, and the forestrie-cli and MCP server releases that pin it), and keeps
+verifying offline with them.
+
+| Component | What it does | What the specification says | Tracked |
+|---|---|---|---|
+| The Go log library (go-merklelog `mmr`, `massifs`) and go-univocity | Build the -00 leaf, read and write the `{1, 2}` map proof, order the checkpoint header length-first, and stamp massif format version 2 | [checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §1.3, §1.4, §4 and §7: the -01 leaf with position and ts-leaf-data, the array proof, bytewise order, massif version 3 | No public tracker |
+| The ranger and the sealer (arbor) | The ranger computes the -00 leaf, and does not recompute it for a retried append or after a rollover. The sealer signs peak receipts that carry `395` and no inclusion proof | [checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §1.4, §7: complete peak receipts, the leaf bound to its final position | No public tracker |
+| The TypeScript verifier and encoding libraries (canopy) and the admission edge | Hash the exact submitted bytes, read the `{1, 2}` map proof and the receipt at `396`, take the idtimestamp as an input, do not read `vds` or `crit`, do not check the 62 bound, accept an entry whose own algorithm is `-65800`, and accept a non-shortest outer envelope | [checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §1.3, §4; [leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md) §2.1, §5.5 | No public tracker |
+| The contract (`ImutableUnivocity`) and `PublishedEnforcer` | Rebuild the -00 grant leaf and the -00 statement leaf from calldata, cap the path alone at 64, and skip unread header labels by the narrower -00 rules | [log-authority-and-grants.md](./log-authority-and-grants.md) §4, [delegated-spend-statements.md](./delegated-spend-statements.md) §8 and [checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §1.3: the -01 leaf, the bound of 62, the deep skip and `crit`. A new formula needs new instances | No public tracker |
+| The command-line client, thinker and the MCP servers | Verify with the -00 verifier library | The -01 receipt shapes of [checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4 | No public tracker |
+| Every consumer of the `vds` value | The value `3` is requested from IANA and not assigned | [label-registry.md](./label-registry.md) §2.1: a different assignment is a hard cutover | Waits on IANA |
+
 ## Verifiers
 
 | Component | What it does | What the specification says | Tracked |
@@ -40,8 +72,7 @@ means. It records distance from the specification, not decisions about it.
 | Component | What it does | What the specification says | Tracked |
 |---|---|---|---|
 | The admission edge and the client pre-flight — user verification policy | The edge derives the requirement from the grant flag; the client pre-flight derives it from deployment configuration. They can disagree, and then a turn the user has already paid for is refused after the fact | [leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md) §5.2: the grant flag is the one declaration | Tracked in the operator's private tracker |
-| The Go log library and the certificate builders — CBOR map key order | The checkpoint protected header is encoded with length-first canonical key order, which [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md) D9 now specifies and every verifier enforces; certificates use core-deterministic order. The two agree while every map label is a single byte; the certificate maps are in that band | [rules/platform.md](../rules/platform.md) P16 names the checkpoint envelope's order as the one exception to core-deterministic encoding | Closed by ADR-0066 D9 for checkpoints; the certificate order is unchanged |
-| The shared TypeScript encoding package — CBOR map key order outside the checkpoint envelope | Sorts every map's keys length-first, and refuses bytewise order where the two differ | [rules/platform.md](../rules/platform.md) P16: core-deterministic (bytewise) order everywhere but the checkpoint envelope. The two orders agree while every label in a map encodes in one byte, as every label of the [delegated-spend statements](./delegated-spend-statements.md) does | Tracked in the operator's private tracker |
+| The Go log library, the certificate builders and the shared TypeScript encoding package — CBOR map key order | The checkpoint protected header is encoded and enforced in length-first key order, and the TypeScript package sorts every map's keys length-first, refusing bytewise order where the two differ | [rules/platform.md](../rules/platform.md) P16: bytewise order everywhere, with no exception. The two orders give the same bytes for every map the sealer emits today (`{1, 395, -65933}`, `{1, 4, 395}`, `{396, 1000, -65931, -66535}`) and for the labels of the [delegated-spend statements](./delegated-spend-statements.md) | No public tracker |
 | The admission edge and the browser client — timing constants | The endorsement not-before skew is declared in both, independently; the browser's not-before backdate is sized against that skew with no code linkage | [leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md) §7 lists the values that must agree | No public tracker |
 | The encoding and verification packages, the admission edge, the browser client and the MCP verification server — session-key endorsement placement | Build, attach, admit and verify the v2 endorsement (text-keyed payload, milliseconds) in the unprotected header at `-65801`. Nothing reads `kcwt` | [leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md) §3–§6 and [ADR-0071](../adr/adr-0071-session-key-endorsement-in-kcwt.md): the v3 CWT, in the protected header at `kcwt`; `-65801` refused. A hard cutover, with the leaf change that adopts the MMR profile's statement digest | No public tracker |
 | Every TypeScript consumer — codepoint constants | Most sites re-declare the numbers instead of importing them from the encoding package | [label-registry.md](./label-registry.md): the "Declared in" column names the module to import from | No public tracker |

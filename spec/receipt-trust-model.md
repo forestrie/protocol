@@ -98,8 +98,8 @@ signed it; the on-chain delegation proof binds the same log and range and
 The expiry bounds issuance, not verification. The sealer checks it against its
 own clock when it decides whether to seal. An offline verifier checks it
 against the **entry's idtimestamp** — the sequenced time of the leaf the
-receipt proves, taken as an input exactly as the endorsement window is
-(question 4) — and accepts the certificate for an entry whose idtimestamp is
+receipt proves, read from the proof's ts-leaf-data exactly as the endorsement
+window is (question 4) — and accepts the certificate for an entry whose idtimestamp is
 not after the expiry. The verifier's own clock plays no part: a receipt never
 expires, and a certificate that has since lapsed still verifies every entry
 sequenced within it. The certificate's issuance time is not a lower bound; a
@@ -176,8 +176,8 @@ says anything about **who signed an individual entry**. That is a separate
 question, and for a self-custodied user log it is the one the owner cares about
 most: *this record is mine, and only a key I control could have written it.*
 
-Nothing on the chain inspects a leaf signer. The sequencer content-hashes
-leaves, the sealer verifies delegation leases, the publisher lifts proofs, and
+Nothing on the chain inspects a leaf signer. The sequencer takes the
+entry-digest of each leaf, the sealer verifies delegation leases, the publisher lifts proofs, and
 the contract verifies the root and the delegation. **Admission at the SCRAPI
 edge is the only enforcement point for who may sign a leaf**, for every custody
 shape ([ADR-0065](../adr/adr-0065-endorsed-session-key-admission.md) §1).
@@ -200,8 +200,10 @@ log root key, on-chain   (= grantData, committed in the parent authority log)
     window from its nbf and exp claims
     → session public key
       → leaf: kid == session key, signature under the session key
-        → receipt: leaf bytes hash to the receipted index (inclusion),
-          receipted idtimestamp within the endorsement's validity window
+        → receipt: the entry-digest of the leaf bytes, at the receipted
+          index, gives the leaf (inclusion); the receipted idtimestamp, from
+          the proof's ts-leaf-data, is within the endorsement's validity
+          window
 ```
 
 **The endorsement travels inside the leaf it authorises**, in the leaf's
@@ -222,11 +224,9 @@ superseded session key: once the window lapses the endorsement stops being
 admissible, regardless of who holds it, with no revocation list and no per-log
 state anywhere. Online, admission checks the window against its own clock with
 a small skew tolerance; **offline, the authoritative check is against the
-entry's idtimestamp**, which is time-ordered and monotonic. A receipt does not
-carry the idtimestamp: it is bound through the leaf hash the receipt proves,
-and a verifier takes it as an input alongside the entry bytes, from the entry
-id or, for a grant, from the sealed grant's own header — so the window is
-checkable from public artifacts alone.
+entry's idtimestamp**, which is time-ordered and monotonic. A receipt carries
+the idtimestamp, in bytes 1 to 8 of its inclusion proof's ts-leaf-data, and the leaf hash the receipt proves commits it — so
+the window is checkable from public artifacts alone.
 
 Wire-level detail — header labels, payload shape, the exact failure
 vocabulary — is in
@@ -281,8 +281,8 @@ bytes and the log's root key, not from the root a verifier was given, so a
 verifier can establish that an entry was signed by a key the log's owner
 endorsed while holding no opinion at all about which sealer sealed the state it
 sits in. The TypeScript verifier library exposes it as a single entry point,
-`verifyEndorsedLeaf`, that takes the root, the entry bytes, the receipt and the
-idtimestamp; whether a given tool runs it is that tool's documentation to state.
+`verifyEndorsedLeaf`, that takes the root, the entry bytes and the receipt;
+whether a given tool runs it is that tool's documentation to state.
 
 ### Informative: how the command-line client names the roots
 
@@ -330,7 +330,8 @@ inclusion path from its old peak up to the current accumulator.
 `old path [0]` is a **prefix** of `fresh path [0,5]` (MMR prefix-composability),
 so freshen only appends the climb node. It then attaches `(leaf@1, [0,5])` at
 COSE header `396` to the **latest checkpoint's** pre-signed peak receipt for
-node 6. The questions attach to that one re-emitted receipt like this:
+node 6, replacing the proof it carries, and the leaf's ts-leaf-data travels
+with it. The leaf commits its node position, which freshen does not change. The questions attach to that one re-emitted receipt like this:
 
 ```
 freshened receipt, leaf@1 @ size 7

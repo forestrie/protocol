@@ -100,13 +100,14 @@ both.
 
 A statement is registered either as the bare COSE_Sign1 array or as a
 **tag-18** COSE_Sign1: CBOR tag 18, the byte `0xd2`, then the array. The
-entry commits to the bytes as registered, so a tagged statement's bytes
-start with `0xd2`, and so does the `prefix` the publication check rebuilds
-for a tagged delegation statement (§8). The signature and the protected
-header do not cover the tag. Tag 18 is the only tag a statement may hold,
-once, outermost; everything this document says of a statement's bytes
-applies to the bytes as registered, and everything it says of its
-structure applies to the array inside the tag.
+entry commits the **data-hash form** of the statement (tag 18 always
+present, unprotected header `a0`; §8), so the bytes an entry commits
+always start `d2 84`, and so does the `prefix` the publication check
+rebuilds (§8). The signature and the protected header do not cover the
+tag. Tag 18 is the only tag a statement may hold, once, outermost;
+everything this document says of a statement's bytes applies to the
+data-hash form, and everything it says of its structure applies to the
+array inside the tag.
 
 ```cddl
 spend-statement-protected = {
@@ -310,25 +311,36 @@ its owner; the statement holds only its digest.
 ## 8. Publication
 
 **An anchored entry in log `L` whose statement bytes contain
-`DELEGATION_TAG ‖ H` publishes `H` in `L`.** The entry's leaf is the usual
-one ([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4):
+`DELEGATION_TAG ‖ H` publishes `H` in `L`.** For a statement registered
+through admission, the statement bytes are the data-hash form of the
+statement (§8.2 states what else the chain honours): tag 18, the protected header, the empty
+unprotected map `a0`, the payload and the signature
+([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+§2.1). The entry's leaf is the usual one
+([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4):
 
 ```text
-leaf = SHA-256( idtimestamp (8 bytes, big-endian) ‖ SHA-256( statement bytes ) )
+entry-digest = SHA-256( statement bytes )
+ts-leaf-data = 0x01 ‖ idtimestamp                 ; 9 bytes
+leaf         = SHA-256( 0x00 ‖ be8(index + 1) ‖ SHA-256(ts-leaf-data)
+                        ‖ entry-digest )
 ```
 
-The on-chain publication check receives `H` from the delegation manager and,
-from whoever redeems, the statement bytes before the anchor (`prefix`), the
-bytes after it (`suffix`), the idtimestamp and an inclusion path. It rebuilds
+The on-chain publication check (`PublishedEnforcer`) receives `H` from the
+delegation manager and, from whoever redeems, the statement bytes before the
+anchor (`prefix`), the bytes after it (`suffix`), the idtimestamp and an
+inclusion path with its node index. It rebuilds
 
 ```text
 statement bytes = prefix ‖ DELEGATION_TAG ‖ H ‖ suffix
 ```
 
-and the leaf, and checks the leaf's inclusion against the log's anchored
-state. The redeemer's inputs are unsigned and untrusted: they can only
+and the leaf, with `index` the proven node index, and checks the leaf's
+inclusion against the log's anchored state. It builds the same leaf as the
+grant commitment ([log-authority-and-grants.md](./log-authority-and-grants.md)
+§4). The redeemer's inputs are unsigned and untrusted: they can only
 reproduce a leaf that is already in the log. Each statement vector gives
-`prefix`, `suffix`, the idtimestamp and the leaf.
+`prefix`, `suffix`, the idtimestamp, the node index and the leaf.
 
 The check proves **presence, not form**. It is as strong as the log's write
 path: anyone with a grant to the log can register a statement that holds
@@ -338,52 +350,127 @@ the tag, so a delegator names a log whose grants it controls.
 
 A revocation or spend statement carries its delegation hash bare, at key 8,
 and never encodes `DELEGATION_TAG`, anywhere in its bytes. A registration
-service that accepts these two types strips a single leading tag 18 (§3),
+service that accepts these two types first applies the admission envelope
+(ADR-0072 D2; reasons in
+[leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+§5.5) and then its own rules below. It strips a single leading tag 18 (§3),
 classifies the statement by its content type, and refuses, on its route, a
-statement of either type whose bytes hold the tag, headers included. Bytes
-that hold the tag and do not decode strictly as a COSE_Sign1 cannot be
-classified, and it refuses those too: re-encoding the outer array leaves
-the signature valid, so a statement must not pass by being unreadable. That keeps a
+statement of either type whose bytes hold the tag, headers included. That keeps a
 revocation from publishing the very hop it revokes, and a spend from
 publishing anything, by accident or on purpose.
 
 ### 8.2 What an auditor accepts
 
 Nothing stops someone with a grant to a log, or its checkpoint authority,
-from putting the tag in some other statement. So:
+from putting the tag in some other statement. The auditor judges an anchored
+**entry**, exactly as the on-chain check (`PublishedEnforcer`) does:
 
-- every `DELEGATION_TAG ‖ H` in an anchored statement's bytes is a
+1. **Find the committed preimage.** Given the statement's bytes and the
+   anchored entry (its node index, idtimestamp and leaf), the auditor tries
+   two preimages, in this order:
+   1. the bytes as given, if their SHA-256, as the entry-digest, reproduces
+      the anchored leaf;
+   2. otherwise the data-hash form (§8) rebuilt from the bytes' four
+      COSE_Sign1 elements, if it reproduces the leaf, tried only where the
+      elements can be located (the lenient read, below). Leading tags, the
+      outer array's head or indefinite length, the unprotected header,
+      elements after the fourth and bytes after the array do not survive
+      into the form.
+
+   Both match only when they are the same bytes.
+2. **Check the leaf.** Build the leaf from the entry's node index, its
+   idtimestamp (the ts-leaf-data) and the entry-digest of the preimage, and
+   check it is the leaf at that position. The node index names the only place
+   in the log the entry can sit, and the log's leaves are public, so the
+   auditor compares against the published leaf there, or verifies the
+   inclusion path against the anchored state. Bytes that reproduce no anchored
+   leaf publish nothing, and the auditor records `not_anchored`: its only
+   refusal.
+3. **Search** whichever preimage matched for every `DELEGATION_TAG ‖ H`,
+   just as `PublishedEnforcer` accepts any `prefix ‖ DELEGATION_TAG ‖ H ‖
+   suffix` it is given.
+
+A preimage that is a strict data-hash form is classified below. Any other
+preimage is *malformed*: trailing bytes, a fifth element, elements that cannot
+be located, non-COSE bytes, or a form fault (a chunked or non-shortest element
+head, a protected header that is not a map or has duplicate labels, an element
+of the wrong type, which the elements being locatable does not prevent). Every tag in it is still a publication, flagged
+`malformed-entry`. A checkpoint authority can append a leaf that canopy's
+strict admission
+([leaf-admission-and-session-endorsement.md](./leaf-admission-and-session-endorsement.md)
+§5.5) would refuse, and `PublishedEnforcer` proves presence, not form, so the
+chain honours the tag in it, and the auditor exists to report what the chain
+honours.
+
+There is no false positive: the bytes must be a SHA-256 preimage of the leaf
+anchored at that index, so nobody can have the auditor report a publication
+the log does not hold. This closes the gap: every publication the chain honours
+is one the auditor reports when given the redeemer's bytes.
+
+The search is a byte search within one statement, never a walk of the log. One
+leaf always gets one verdict, the one the chain gives. Then:
+
+- every `DELEGATION_TAG ‖ H` in an anchored entry's data-hash form is a
   publication of `H`, which is what the chain accepts;
-- an auditor finds publications by scanning statement bytes, as registered,
-  for the tag, and accepts one as **well formed** only when the statement
-  (after a single leading tag 18 is stripped, §3) is a delegation
-  statement, the tag and `H` are its payload's key 2, and `H` is the
-  delegation hash recomputed from key 5;
-- it flags anything else, attributed to the statement's signer where the
-  bytes are signed, that is, inside the protected header or the payload,
-  which the signature covers, and to nobody when the tag sits in the
-  unprotected header or elsewhere, which it does not (anyone holding a
-  signed statement can add a label there without breaking the signature):
-  the tag outside key 2 of a delegation statement
-  (`outside-key-2`), or a key 2 hash that is not the hash of the hop at key 5
-  (`hash-mismatch`), which would let a log owner publish one hash while
-  showing different terms.
+- the auditor accepts one as **well formed** only when the statement (after a
+  single leading tag 18 is stripped, §3) is a delegation statement, the tag
+  and `H` are its payload's key 2, and `H` is the delegation hash recomputed
+  from key 5;
+- it flags anything else, attributed to the statement's signer where the tag
+  lies inside the protected header or the payload, which the signature covers:
+  the tag outside key 2 of a delegation statement (`outside-key-2`), or a key 2
+  hash that is not the hash of the hop at key 5 (`hash-mismatch`), which would
+  let a log owner publish one hash while showing different terms.
+- in a malformed preimage it reports every `DELEGATION_TAG ‖ H` in the
+  entry's bytes, each flagged `malformed-entry`, attributed to the signer where
+  a lenient read of the elements locates the whole tag inside a signed range
+  (the protected header or the payload), otherwise to nobody.
 
 Attribution follows the tag's own 32 bytes: the tag is the signer's when
 those 32 bytes lie in one signed range, even if the 32 bytes of `H` after
 it run on into the unsigned header. Only the signer can have written the
 tag's bytes, so no relayer can frame it by what it adds after them.
 
-The signer, and the bytes the signature covers, are found by a lenient read
-of the four COSE_Sign1 elements as they are, not by the strict decode of §9.
-The read takes the first four items of an outer array of any length, and
-any well-formed item as the unprotected header: neither is signed, and a
-signer or a relayer can choose them (canopy admits both).
-The outer array's head, the byte-string heads and the form of tag 18 are not
-signed, and the signer chooses the encoding of its own protected header, so
-a statement that fails the strict decode still has its signed tags
-attributed: otherwise a signer could make a tag in its own payload
-unattributable by writing a head longer than it needs.
+Publication offsets are counted in the preimage that matched. For a statement
+registered through admission that is the data-hash form (`d2 84`, the
+protected header, `a0`, the payload, the signature), so an untagged
+statement's offsets are those of its tag-18 form, and a statement and its
+tag-18 form publish at one offset. The data-hash form holds no unprotected
+header, so a tag there is never in it and publishes nothing.
+
+**The lenient read.** The four elements are located by a lenient read of the
+preimage, which restates the Vectors README. It skips leading tags and reads
+the outer array's head as written (any head length, definite or indefinite),
+and requires room for four elements. Each element is any well-formed CBOR item
+of any type, and the read finds its extent without decoding it: every head is
+read as written, whatever its length; a length may be definite or indefinite;
+a chunked string's chunks must each be a definite string of its own major
+type; text is not decoded as UTF-8; and nesting has no depth limit, as the
+read counts the items still to read instead of recursing. Nothing after the
+fourth element is read. The elements cannot be located only when the bytes
+before the end of the fourth element are not well formed (a reserved head, an
+indefinite length on an integer, tag or simple value, a break outside an
+indefinite container, a two-byte simple value below 32, an indefinite map with
+a key and no value, or truncation). So a nil payload (`f6`) is located, and an
+unprotected header holding text that is not UTF-8, or deep nesting, gives the
+same verdict as one without it. The rebuilt data-hash form copies the
+protected header, payload and signature as written, with `a0` for the
+unprotected header, so an element of the wrong type is a form fault, flagged
+`malformed-entry`, not a failure to locate.
+
+Signed ranges come only from byte strings. The signature covers the content of
+the protected header and of the payload: a definite byte string's signed range
+is its content bytes, and a chunked (indefinite-length) byte string's signed
+ranges are each chunk's content bytes, never a chunk head or the break. The
+signer is read only when the protected header, payload and signature are all
+byte strings and the protected header's content is a map naming the KS256
+algorithm: the address the signature recovers to over that header and payload
+(or, for a `kid` with code, as below). A publication is attributed to that
+signer when the whole 32-byte `DELEGATION_TAG` lies inside one signed range,
+and to nobody otherwise: when the tag sits outside every signed range, when
+the elements cannot be located, when the payload is nil (the signature then
+covers detached content the entry does not hold), or when the protected header
+is not a byte string holding a map.
 
 Attribution follows the statement's `alg` (protected key 1) and, for KS256,
 its `kid` (protected key 4, the signer's 20-byte address):
@@ -428,25 +515,41 @@ the bytes of key 5's signature, which the delegation hash does not cover.
 
 | Vector | Publication | Verdict |
 |---|---|---|
+| `well-formed/D_AB-tag18` | `H(D_AB)` in a tag-18 delegation statement, at the offset of `well-formed/D_AB` | well formed |
 | `well-formed/D_AB` | `H(D_AB)` | well formed |
-| `flag/tag-in-hop-signature` | `H(D_AB)` at key 2, and `H(D_HA)` inside key 5's signature bytes | well formed, and `outside-key-2` |
+| `flag/tag-in-hop-signature` | `H(D_AB)` at key 2, and `H(D_HA)` inside key 5's signature bytes | well formed; `outside-key-2` |
 | `flag/hash-mismatch` | `H(D_HA)`, while key 5 shows `D_AB` | `hash-mismatch` |
 | `flag/signed-digest-not-struct-hash` | the typed-data digest of `D_AB`, so `D_AB` stays unpublished | `hash-mismatch` |
-| `flag/tag-in-another-statement-type` | `H(D_AB)`, from a statement of another type signed by someone else | `outside-key-2` |
-| `refuse/spend-with-tag` | `H(D_AB)`, in a spend statement's unprotected header; refused on the route (§8.1) | `outside-key-2`, no signer |
-| `refuse/revocation-with-tag` | `H(D_AB)`, in a revocation statement's unprotected header; refused on the route (§8.1) | `outside-key-2`, no signer |
-| `well-formed/D_AB-tag18` | `H(D_AB)` in a tag-18 delegation statement, one byte later than in `well-formed/D_AB` | well formed |
-| `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header; refused on the route (§8.1) | `outside-key-2`, no signer |
-| `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement whose outer array head is longer than it needs; refused on the route (§8.1) | `outside-key-2`, no signer |
-| `flag/tag-in-another-statement-type-reencoded` | `H(D_AB)`, in the payload of the stranger's statement whose outer array head is longer than it needs | `outside-key-2`, the stranger |
-| `flag/tag-in-another-statement-type-tag18-long` | `H(D_AB)`, in the payload of the stranger's statement led by tag 18 written `0xd8 0x12` | `outside-key-2`, the stranger |
-| `flag/tag-in-another-statement-type-indefinite-array` | `H(D_AB)`, in the payload of the stranger's statement whose outer array is indefinite-length | `outside-key-2`, the stranger |
-| `flag/tag-in-another-statement-type-unprotected-simple` | `H(D_AB)`, in the payload of the stranger's statement with `{-70000: true}` in its unprotected header | `outside-key-2`, the stranger |
-| `flag/tag-in-another-statement-type-chunked-payload` | `H(D_AB)`, in the payload of the stranger's statement whose payload is an indefinite-length byte string | `outside-key-2`, the stranger |
+| `flag/tag-in-another-statement-type` | `H(D_AB)`, from a statement of another type signed by someone else | `outside-key-2`, the stranger |
+| `refuse/spend-with-tag` | `H(D_AB)`, in a spend statement's unprotected header | nothing published; the route refuses it |
+| `refuse/revocation-with-tag` | `H(D_AB)`, in a revocation statement's unprotected header | nothing published; the route refuses it |
+| `refuse/spend-with-tag-tag18` | `H(D_AB)`, in a tag-18 spend statement's unprotected header | nothing published; the route refuses it |
+| `refuse/spend-with-tag-reencoded` | `H(D_AB)`, in a spend statement's unprotected header, its outer array head longer than it needs | nothing published; the route refuses it: `envelope_not_shortest_form` |
+| `flag/tag-in-another-statement-type-reencoded` | `H(D_AB)`, in the payload of the stranger's statement whose outer array head is longer than it needs | `outside-key-2`, the stranger; the route refuses it: `envelope_not_shortest_form` |
+| `flag/tag-in-another-statement-type-tag18-long` | `H(D_AB)`, in the payload of the stranger's statement led by tag 18 written `0xd8 0x12` | `outside-key-2`, the stranger; the route refuses it: `envelope_not_shortest_form` |
+| `flag/tag-in-another-statement-type-indefinite-array` | `H(D_AB)`, in the payload of the stranger's statement whose outer array is indefinite-length | `outside-key-2`, the stranger; the route refuses it: `envelope_not_shortest_form` |
+| `flag/tag-in-another-statement-type-unprotected-simple` | `H(D_AB)`, in the payload of the stranger's statement with `{-70000: true}` in its unprotected header, which the envelope admits | `outside-key-2`, the stranger |
+| `flag/tag-in-another-statement-type-chunked-payload` | `H(D_AB)`, in the stranger's statement whose payload is an indefinite-length byte string of two chunks | `malformed-entry`, the stranger; the route refuses it: `envelope_not_shortest_form` |
 | `flag/tag-in-another-statement-type-high-s` | `H(D_AB)`, in the payload of the stranger's statement whose KS256 signature has a high s | `outside-key-2`, the stranger |
-| `flag/tag-in-another-statement-type-v27`, `-v28` | `H(D_AB)`, in the payload of the stranger's statement whose signature ends in `v` 27, and in another ending in 28 | `outside-key-2`, the stranger |
+| `flag/tag-in-another-statement-type-v27` | `H(D_AB)`, in the payload of the stranger's statement whose signature ends in `v` 27, and in another ending in 28 (`-v28`) | `outside-key-2`, the stranger |
 | `flag/tag-in-contract-signed-statement-attested` | `H(D_AB)`, in a statement whose `kid` is a contract, signed with an owner's key, with an ERC-1271 attestation | `outside-key-2`, the contract |
 | `flag/tag-in-contract-signed-statement-unattested` | the same statement, with no attestation | `outside-key-2`, no signer |
+| `flag/tag-in-contract-signed-statement-attested-at-another-block` | the same statement, with an attestation read at a block after its registration | `outside-key-2`, no signer |
+| `flag/tag-in-another-statement-type-unprotected-not-a-map` | `H(D_AB)`, in the stranger's statement whose unprotected header is the integer `0` | `outside-key-2`, the stranger; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-another-statement-type-24-element-array` | `H(D_AB)`, in the stranger's statement in an outer array of 24 elements | `outside-key-2`, the stranger; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-protected-header-running-into-unprotected` | `TAG ‖ H[:31]` ending the protected header, with the empty unprotected header's `a0` as the last byte of `H` | `outside-key-2`, the stranger |
+| `flag/tag-in-statement-with-protected-not-a-map` | `H(D_AB)`, in the payload of a statement whose protected header is the integer `5` | `malformed-entry`, no signer; the route refuses it: `protected_header_invalid` |
+| `flag/tag-in-unanchored-statement` | `H(D_AB)`, in a stranger's statement that no log registered, judged against the stranger's anchored entry | nothing published: `not_anchored` |
+| `flag/tag-in-protected-header-nil-payload` | `H(D_AB)`, in the protected header of a stranger's statement with a nil payload (`f6`), given untagged | `outside-key-2`, no signer |
+| `flag/tag-in-another-statement-type-unprotected-invalid-utf8` | `H(D_AB)`, in the payload of the stranger's statement with a text string that is not UTF-8 in its unprotected header | `outside-key-2`, the stranger |
+| `flag/tag-in-another-statement-type-unprotected-deeply-nested` | `H(D_AB)`, in the payload of the stranger's statement with 2000 nested arrays in its unprotected header | `outside-key-2`, the stranger |
+| `flag/tag-in-another-statement-type-payload-as-text` | `H(D_AB)`, in the stranger's statement whose payload is a text string that is not UTF-8 | `malformed-entry`, no signer; the route refuses it: `envelope_malformed` |
+| `flag/tag-after-the-signature` | `H(D_AB)` in the payload and `H(D_HA)` after the signature of the stranger's statement in its data-hash form, anchored as given | `malformed-entry`, the stranger (the payload tag); `malformed-entry`, no signer (the tag after the signature); the route refuses it: `envelope_malformed` |
+| `flag/tag-in-unprotected-header-anchored-as-given` | `H(D_AB)`, in a spend statement's unprotected header, anchored as given rather than through its data-hash form | `malformed-entry`, no signer; the route refuses it |
+| `flag/tag-in-entry-with-trailing-bytes` | `H(D_AB)`, in the stranger's statement in its data-hash form with `0x00` after the signature, anchored as given | `malformed-entry`, the stranger; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-entry-with-a-fifth-element` | `H(D_AB)`, in the stranger's statement in its data-hash form with a fifth element, in an array of five, anchored as given | `malformed-entry`, the stranger; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-non-cose-entry` | `TAG ‖ H(D_AB)` after a text string head: bytes that are no COSE_Sign1, anchored as given | `malformed-entry`, no signer; the route refuses it: `envelope_malformed` |
+| `flag/tag-in-unanchored-non-cose-bytes` | the same bytes, judged against the stranger's anchored entry | nothing published: `not_anchored`; the route refuses it: `envelope_malformed` |
 
 ### 8.3 The statement vectors
 
@@ -471,7 +574,7 @@ the bytes of key 5's signature, which the delegation hash does not cover.
 
 Every map in these statements, the protected header and the CWT claims
 included, uses Core Deterministic Encoding
-([P16](../rules/platform.md#p16--conformant-cosecbor-everywhere-with-one-named-exception)),
+([P16](../rules/platform.md#p16--conformant-cosecbor-everywhere)),
 on encode and on decode. A decoder refuses a head longer than it needs, an
 indefinite length, a tag other than the one leading tag 18 of §3, a repeated
 or out-of-order key, and a payload key that the statement's type and version
@@ -485,17 +588,11 @@ purpose kind, because the kinds are an open registry (§7); the vectors
 include a spend of kind 5 (`decode_accepts`), which must decode.
 
 Bytewise order of the encoded keys (RFC 8949 section 4.2.1) is canon for
-these statements and for every Forestrie format but the checkpoint
-envelope, whose length-first exception
-[P16](../rules/platform.md#p16--conformant-cosecbor-everywhere-with-one-named-exception)
-and ADR-0068 name: length-first order is not canon for these statements. Every label these types use encodes in one
-byte, so the two orders give the same bytes for these encodings today. The
+these statements and for every Forestrie format, with no exception
+([P16](../rules/platform.md#p16--conformant-cosecbor-everywhere)). The
 vectors include one map whose labels differ in encoded length,
 `map_key_order`, with its bytes in both orders and bytewise marked canon. A
-decoder refuses the length-first bytes. A shared implementation that sorts
-length-first diverges from P16
-([implementation-status.md](./implementation-status.md)); a later version
-that adds a longer label depends on that divergence closing.
+decoder refuses any other order.
 
 ## Open questions
 

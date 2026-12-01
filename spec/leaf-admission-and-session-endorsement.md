@@ -57,10 +57,9 @@ signer had to be requested from the operator.
 Carried in the entry's protected header, three things follow:
 
 - **It is committed.** The entry's signature covers the protected header, and
-  so does every statement digest a leaf commits — including the MMR receipts
-  profile's, which hashes the statement with its unprotected header emptied,
-  as RFC 9943 §6.3 requires. No extra artifact to register, order, or hold
-  turns behind.
+  so does the entry-digest a leaf commits (§2.1), which hashes the statement
+  with its unprotected header emptied, as RFC 9943 §6.3 requires. No extra
+  artifact to register, order, or hold turns behind.
 - **It cannot go missing.** The artifact the user signs and retains *is* the
   registered artifact. Nothing on the proof path depends on fetching bytes back
   from a service.
@@ -78,6 +77,41 @@ the unprotected label `-65801`, where
 
 The cost is about 445 bytes per entry. The Merkle structure is unaffected —
 it holds hashes.
+
+### 2.1 The entry-digest of a statement
+
+A leaf commits a statement through its **entry-digest**, the CCF data-hash of
+[-01 §4.1](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01#section-4.1)
+(RFC 9943 §6.3, and the CCF profile's `CCF_LEDGER_SHA256`):
+
+```
+entry-digest = SHA-256( 0xd2 ‖ 0x84 ‖ protected ‖ 0xa0 ‖ payload ‖ signature )
+```
+
+`protected`, `payload` and `signature` are the CBOR items **exactly as
+submitted**, each with its own head. `payload` is a byte string, or `f6` when
+it is nil. The tag (`d2`, CBOR tag 18) is retained and the unprotected header
+is replaced by the empty map (`a0`), so nothing in the unprotected header is
+committed.
+
+- **Both forms are accepted.** A statement may arrive tagged (`d2 84 …`) or
+  untagged (`84 …`). An untagged statement is hashed with the tag prepended,
+  so both forms of one statement give one digest, and statements that differ
+  only in their unprotected header give the same digest.
+- **The contents are hashed as submitted.** Admission does not require key
+  order inside a submitted protected header or payload, because the digest
+  covers them as the byte strings submitted. A Forestrie format carried
+  inside a statement (a Forestrie-Grant, a `kcwt` endorsement, a
+  delegated-spend statement) stays core deterministic, as its own
+  specification requires.
+- **Both content types hash the statement.** For `application/cose` the
+  statement is the request body. For the `application/cbor` wrapper it is the
+  inner `signedStatement` byte string.
+
+The same statement registered with a CCF ledger and with a Forestrie log has
+one digest in both. The leaf built from the digest, and the receipt that
+proves it, are in [checkpoints-and-receipts.md](./checkpoints-and-receipts.md)
+§4.
 
 ## 3. The endorsement artifact
 
@@ -200,16 +234,28 @@ and it is the one that gets committed.
 
 `TBD1` must never appear in an entry's own headers; it belongs only inside the
 endorsement token at `kcwt`. A WebAuthn envelope in a plain-ES256 entry's own
-headers is a fail-closed rejection, never an endorsement.
+headers is a fail-closed rejection, never an endorsement, and an entry whose
+own algorithm is `-65800` is refused (§5.5).
 
 ## 5. Admission — the normative rules
 
 Admission at the SCRAPI edge is **the only enforcement point in the platform
 for who may sign an entry**, for every custody shape. Nothing downstream
-inspects an entry's signer: the sequencer content-hashes, the sealer verifies
+inspects an entry's signer: the sequencer computes the entry-digest, the sealer verifies
 leases, the publisher lifts proofs, the contract verifies the root and the
 delegation. A pre-flight elsewhere — including the client's own — is a
 courtesy, never a substitute.
+
+### 5.0 Admission order
+
+The checks run in this order, and the first failure refuses the entry.
+The order is a choice of this specification, not of ADR-0072; it decides
+only which stable reason an entry with several faults receives, and the
+conformance vectors pin it:
+
+1. the strict envelope (§5.5);
+2. the entry's own algorithm (§5.5);
+3. the signer source and the endorsement (§5.1 to §5.3).
 
 ### 5.1 Exactly one signer source
 
@@ -250,6 +296,11 @@ endorsement and be admitted under the `grantData` binding instead.
 | `endorsement_uv_required` | The grant requires user verification; the assertion lacks the flag |
 | `endorsement_expired` | Outside the window, in either direction, or a malformed window |
 
+The strict-envelope reasons (`envelope_not_shortest_form`,
+`envelope_malformed`, `protected_header_invalid`) and
+`webauthn_entry_unsupported` are in §5.5. They are checked before this
+table's reasons (§5.0).
+
 > **Why a bad signature is a root mismatch.** The trust anchor is a raw
 > coordinate pair taken from the grant, so "this signature does not verify"
 > and "this endorsement was issued under a different root" are the *same
@@ -276,6 +327,29 @@ more than an uncached verify would.
 The constraint is recorded because it governs a cache if one is ever added;
 whether one exists is in [implementation-status.md](./implementation-status.md).
 
+### 5.5 The strict envelope, and the entries refused
+
+**The outer COSE_Sign1 is held to shortest form.** Admission requires
+definite lengths, shortest-form heads, exactly four elements and no trailing
+bytes, so every verifier rebuilds the same outer head and the entry-digest
+(§2.1) is unambiguous. A submitted statement that fails is refused with one
+of these stable reasons:
+
+| Reason | Fires when |
+|---|---|
+| `envelope_not_shortest_form` | The outer COSE_Sign1 uses any indefinite length or non-shortest head, for example the array head `98 04` in place of `84` |
+| `envelope_malformed` | Anything else is wrong with the outer structure: not exactly four elements, wrong element types, a tag other than 18, or trailing bytes |
+| `protected_header_invalid` | The protected header is not well-formed CBOR, is not a map, or has duplicate labels |
+| `webauthn_entry_unsupported` | The entry's own `alg` is `-65800` (§5.5, below) |
+
+**No entry is signed with the WebAuthn algorithm.** Admission refuses an
+entry whose own `alg` is `-65800`. The assertion signs over the protected
+header, so its envelope can only ride in the unprotected header, which is
+committed by nothing (§2.1), and the entry's signer could not be verified
+from committed bytes. The WebAuthn algorithm stays for endorsements (inside
+`kcwt`) and for delegations. Any other unprotected label on a submitted
+statement is not read and not committed.
+
 ## 6. Offline verification
 
 There is exactly **one** route, and no fallback. An entry without an
@@ -291,18 +365,28 @@ Four stages, in order:
 | `endorsement` | The §3 token, read from the entry's protected `kcwt`, verifies under the root; user verification per policy |
 | `leaf` | `kid` equals the `cnf` key's x; the entry's signature verifies under the `cnf` key |
 | `window` | The receipted idtimestamp, in milliseconds, falls within `[nbf × 1000, exp × 1000)` — **no skew tolerance** |
-| `receipt` | The entry's bytes hash to the receipted index; inclusion verifies |
+| `receipt` | The entry's entry-digest (§2.1) and the proof's ts-leaf-data give the leaf the path starts from, at the receipted index; inclusion verifies |
 
 Inputs are the log root key as raw `x‖y` (the `grantData`, which the contract
-binds as the log's root), the **exact** registered entry bytes, the receipt,
-and the entry's idtimestamp. Nothing else, and no network.
+binds as the log's root), the registered entry bytes (tagged or untagged), and
+the receipt. The idtimestamp comes from the receipt's ts-leaf-data. Where the
+verifier is also given a transparent statement with several receipts at `394`,
+the caller says whether a Forestrie registration service minted it
+([checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §4). Nothing
+else, and no network.
+
+A receipt that fails before the leaf is computed fails with a stable reason:
+`ts_leaf_data_unsupported` (ts-leaf-data is not `0x01` followed by 8 bytes),
+`vds_unsupported`, `vds_mismatch` (the verifiable data structure value is
+absent, unsupported, or differs from the trusted one), or `path_too_long`
+(`index_height(index) + len(path)` exceeds 62).
 
 **Online and offline check the same window against different clocks**, and the
 difference is intentional. Admission uses wall-clock time with a small skew
 tolerance, because at admission the entry has no idtimestamp yet — the
 sequencer has not assigned one. Offline uses the entry's idtimestamp, which is
-monotonic and time-ordered, supplied to the verifier alongside the entry bytes
-and bound by the leaf hash the receipt proves. **The offline check is the
+monotonic and time-ordered, carried in the receipt's ts-leaf-data and bound by
+the leaf hash the receipt proves. **The offline check is the
 authoritative one**; the online check is a fast refusal that keeps
 unverifiable entries out of the log in the first place.
 
@@ -393,3 +477,5 @@ user-verification policy is recorded in
   the window, and the admission rules.
 - [ADR-0071](../adr/adr-0071-session-key-endorsement-in-kcwt.md) — the
   protected-header placement at `kcwt`, and the v3 token.
+- [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) — the entry-digest
+  (D2), nothing unprotected committed (D4), and the strict envelope.

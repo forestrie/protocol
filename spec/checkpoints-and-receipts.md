@@ -231,7 +231,7 @@ The contract verifies checkpoints but never parses COSE. It takes
 |---|---|
 | `ConsistencyReceipt` | Protected header, signature, the chained consistency proofs, and the delegation proof |
 | `ConsistencyProof` | One previous-to-current step |
-| `InclusionProof` | Pre-decoded path, node index and ts-leaf-data. The contract rebuilds the grant leaf from them (§4, layer C) and requires `index_height(index) + len(path) ≤ 62` |
+| `InclusionProof` | Pre-decoded path and node index. The grant's idtimestamp travels beside it as `grantIDTimestampBe`, and the contract builds ts-leaf-data (`0x01 ‖ idtimestamp`) itself and rebuilds the grant leaf (§4, layer C), requiring `index_height(index) + len(path) ≤ 62` |
 
 The publisher's job is to decode the sealer's COSE into these and assemble the
 chain. The contract then rebuilds the signed bytes, checks the signature under

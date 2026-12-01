@@ -1120,8 +1120,8 @@ def audit_data_hash_form(statement: bytes) -> tuple:
     indefinite length, the unprotected header and whatever follows the fourth element do not survive
     into the form. It raises ValueError for bytes in which it cannot locate the four elements. A fault
     that survives into the form (an element head that is not shortest or is indefinite, as a chunked
-    byte string's is, an element of the wrong type, a protected header that is not well-formed CBOR,
-    not a map or with duplicate labels) is returned with D2's reason, since PublishedEnforcer proves
+    byte string's is, an element of the wrong type, a protected header that is not valid CBOR (A1), as
+    _submitted_protected defines it) is returned with D2's reason, since PublishedEnforcer proves
     presence, not form."""
     try:
         spans = cose_sign1_element_spans(statement)

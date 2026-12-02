@@ -142,6 +142,11 @@ example, `vds` and `tree-size-2` are unsigned integers, and a float or a
 tag in their place is refused as today. Their heads need not be in
 shortest form: `tree-size-2` written `1a00000008` is 8.
 
+A verifier steps over every label's value as D1 says, a value it reads
+included, before it reads any value under its type rules. So a `crit` or
+`vds` nested 17 deep is `nesting_too_deep`, and a malformed one is
+`malformed`, whatever its type rule would say.
+
 `crit` may be an indefinite-length array, and each integer label in it is
 read by value. A text string in `crit` names a label no Forestrie verifier
 implements, so the receipt is refused (`crit_unsupported`) without the

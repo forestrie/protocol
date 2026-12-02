@@ -172,7 +172,9 @@ and its content is stepped over as an item, as anything else is.
 (ADR-0075 D3). The type rules for `alg`, `vds`, `tree-size-2` and `crit`
 stand, so a float or a tag in place of an unsigned integer is refused as
 before. A head need not be in shortest form: `tree-size-2` written
-`1a00000008` is 8.
+`1a00000008` is 8. Such a value is first stepped over as any other is, so
+its form and depth are checked before its type rules: a `crit` or `vds`
+nested 17 deep is `nesting_too_deep`, whatever its type rule would say.
 
 **`crit` is read.** If label 2 is present it must be a non-empty array of
 labels, of definite or indefinite length, each integer label in it present

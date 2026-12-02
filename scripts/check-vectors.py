@@ -3132,6 +3132,8 @@ SELF_TEST_MUTATIONS = [
      _header_verdict("skip/depth-16-empty-indefinite-array", {"result": "reject", "reason": "nesting_too_deep"})),
     ("checkpoint-receipt-kat39.json", "an empty indefinite-length map at depth 16 refused, as if it held an item at depth 17",
      _header_verdict("skip/depth-16-empty-indefinite-map", {"result": "reject", "reason": "nesting_too_deep"})),
+    ("checkpoint-receipt-kat39.json", "crit read under its type rules before its value is stepped over, so its depth is never checked",
+     _header_verdict("reject/crit-depth-17-arrays", {"result": "reject", "reason": "crit_invalid"})),
     ("checkpoint-receipt-kat39.json", "an indefinite-length text label accepted",
      _header_verdict("reject/indefinite-text-label", ACCEPT_SIZE_8)),
     ("checkpoint-receipt-kat39.json", "a text label whose length is not in shortest form accepted, so one text label can repeat",

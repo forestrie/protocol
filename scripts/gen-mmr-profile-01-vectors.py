@@ -94,6 +94,7 @@ IDTIMESTAMP_BASE = 0x019AD40000000000
 # inclusion_receipts rows whose receipt is a peak receipt (D9), with the peak's node index: each is also
 # verified as the receipt of that peak, and gets the same verdict.
 PEAK_RECEIPT_ROWS = {"accept/statement-at-10-peak-receipt": 10, "reject/interior-peak-receipt-with-ts-leaf-data": 6,
+                     "reject/interior-peak-receipt-with-empty-ts-leaf-data": 6,
                      "reject/leaf-peak-receipt-without-ts-leaf-data": 10}
 CONTENT_1 = b"content-1"
 
@@ -457,6 +458,10 @@ def fixture():
          "the peak receipt of interior peak 6 with the ts-leaf-data of the leaf at index 3 copied into its proof: "
          "ts-leaf-data is present for every Forestrie leaf and absent for an interior node (D10.1), so it is "
          "malformed whichever way it is verified"),
+        ("reject/interior-peak-receipt-with-empty-ts-leaf-data", entry_ref(s3),
+         receipt(ph, [proof(6, [], b"")], peak_sigs[6]).hex(), reject("receipt_malformed"),
+         "the peak receipt of interior peak 6 with a present but zero-length ts-leaf-data (h''): present, "
+         "whatever its shape, is malformed on an interior node (D10.1); an empty value is not absent"),
         ("reject/leaf-peak-receipt-without-ts-leaf-data", entry_ref(by_index[10]),
          receipt(ph, [proof(10, [])], peak_sigs[10]).hex(), reject("ts_leaf_data_unsupported"),
          "the peak receipt of leaf peak 10 with its ts-leaf-data left out: a peak receipt of a leaf peak is held "
@@ -466,6 +471,10 @@ def fixture():
          "the entry at index 3 checked against a proof at interior index 5, its parent, carrying the entry's own "
          "ts-leaf-data: ts-leaf-data on an interior-node proof is malformed (D10.1), whatever its shape, before "
          "it is read"),
+        ("reject/entry-at-interior-index-with-empty-ts-leaf-data", entry_ref(s3), mint(5, ts=b""),
+         reject("receipt_malformed"),
+         "the entry at index 3 checked against a proof at interior index 5 carrying a present but zero-length "
+         "ts-leaf-data (h''): present is malformed on an interior-node proof (D10.1), empty or not"),
         ("reject/entry-at-interior-index-without-ts-leaf-data", entry_ref(s3), mint(5),
          reject("ts_leaf_data_unsupported"),
          "the entry at index 3 checked against a proof at interior index 5 with no ts-leaf-data: an entry is a "

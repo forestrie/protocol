@@ -2247,7 +2247,9 @@ def step_over(data: bytes, off: int, depth: int = 0) -> int:
     than they need. A float's form, a nested map's keys (D5) and the UTF-8 of text are not looked at.
     An indefinite-length array or map counts as its definite form does, and the chunks of an
     indefinite-length string are part of it, adding no depth. A break closes only the innermost item,
-    and only when that item is indefinite."""
+    and only when that item is indefinite. A chunk's major type, and whether it is indefinite, are
+    checked from its first byte before its head is read, so a chunk of the wrong type is malformed
+    even when its head runs past the end of the header."""
     if depth > NESTING_LIMIT:
         raise Refused("nesting_too_deep", f"an item at depth {depth}")
     major, aux, n, off = _wf_head(data, off)
@@ -2257,9 +2259,9 @@ def step_over(data: bytes, off: int, depth: int = 0) -> int:
         if n is not None:
             return _string_end(data, off, n)
         while not _at_break(data, off):
-            chunk_major, _, chunk_n, off = _wf_head(data, off)
-            if chunk_major != major or chunk_n is None:
+            if data[off] >> 5 != major or data[off] & 0x1F == 31:
                 raise Refused("malformed", "a chunk that is not a definite-length string of its string's major type")
+            _, _, chunk_n, off = _wf_head(data, off)
             off = _string_end(data, off, chunk_n)
         return off + 1
     if major in (4, 5):
@@ -3116,6 +3118,8 @@ SELF_TEST_MUTATIONS = [
      _header_verdict("reject/indefinite-bstr-text-chunk", ACCEPT_SIZE_8)),
     ("checkpoint-receipt-kat39.json", "an indefinite-length chunk accepted",
      _header_verdict("reject/indefinite-bstr-indefinite-chunk", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a chunk's head read before its type, so a wrong-type chunk cut off is truncated",
+     _header_verdict("reject/indefinite-bstr-truncated-uint-chunk", {"result": "reject", "reason": "truncated"})),
     ("checkpoint-receipt-kat39.json", "additional information 31 on an integer accepted",
      _header_verdict("reject/uint-additional-info-31", ACCEPT_SIZE_8)),
     ("checkpoint-receipt-kat39.json", "additional information 31 on a tag accepted",

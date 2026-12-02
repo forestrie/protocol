@@ -46,7 +46,7 @@ throughout the file; `complete_mmr_indices` gives the mapping once.
 |---|---|---|
 | `consistency_pairs` | 231: every ordered pair of complete sizes (210) plus the 21 pairs from the empty origin | run the size-driven fold on `(tree_size_1, tree_size_2, accumulator_from, paths)`; expect `roots_hex`, `right_peak_count`; `roots + right_peaks` must equal `accumulator_to_hex` and the tree's accumulator for `tree_size_2` |
 | `consistency_negatives` | 8 | the fold, or the check around it, must reject; `expect.class` names the reason (below). `base_mismatch` carries `trusted_tree_size_1`, the verifier's own origin, which the proof's `tree_size_1` does not match |
-| `protected_headers` | 158 | decode the protected-header map bytes under ADR-0072 D6 as ADR-0075 amends it, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, definite or indefinite, of labels (integers or text strings; anything else is `crit_invalid`), then every integer label it lists present, then every listed label implemented; a text string is unsupported and never compared), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
+| `protected_headers` | 159 | decode the protected-header map bytes under ADR-0072 D6 as ADR-0075 amends it, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, definite or indefinite, of labels (integers or text strings; anything else is `crit_invalid`), then every integer label it lists present, then every listed label implemented; a text string is unsupported and never compared), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
 | `keys` | 2 | fixed test keys: ES256 private scalar `c1f1…f1`, KS256 private key = Anvil account 0 (`0xf39F…2266`) |
 | `receipts` | 11 | five pairs under both algorithms, and `es256/7-to-8-bare-proof`, the 7→8 ES256 receipt with the bare proof form: rebuild the detached payload from the tree, the `Sig_structure`, the digest; verify `signature_hex` under the key; decode `receipt_cbor_hex` and verify it end to end from the trusted origin `(tree_size_1, accumulator)` |
 | `receipt_negatives` | 8 | must reject: signed size ≠ declared, the signed-size replay (genuine 7→8 receipt with the proof re-declared 7→10; the fold accepts either target, only the signed size distinguishes them), signed size absent, `vds` 2 over 7→8, `vds` 2 from the empty tree, `vds` absent, payload hashed instead of raw, ES256 high-s |
@@ -173,7 +173,9 @@ superseded the length-first exception of
   an indefinite one; and `reject/break-in-tag-in-indefinite-array`, a
   tag's content within an indefinite-length array), an indefinite-length
   map with a key and no value at its break, a chunk of the wrong type (in
-  a byte string or a text string) or of indefinite length, additional
+  a byte string or a text string) or of indefinite length, judged from
+  its first byte before its head is read, so even when that head runs past
+  the end of the header (`reject/indefinite-bstr-truncated-uint-chunk`), additional
   information 31 on an unsigned or negative integer or a tag, reserved
   additional information on any major type (`reject/*-additional-info-28`
   for major types 0 to 6, `reject/mt7-additional-info-28` under

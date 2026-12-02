@@ -96,7 +96,10 @@ read. It checks only two things:
   - a two-byte simple value below 32.
 
   An item or a missing break that runs past the end of the header is
-  `truncated`.
+  `truncated`. A chunk's major type, and whether it is indefinite, are
+  checked from its first byte, before its head is read, as D2 checks the
+  header's and each label's. So a chunk of the wrong type is `malformed`
+  even when its head runs past the end of the header.
 - **Bounded depth.** Nothing nests deeper than 16, counting as ADR-0072
   D6 counts it: the label's value is depth 0 (`nesting_too_deep`). An
   indefinite-length array or map counts as its definite form does. The

@@ -155,7 +155,10 @@ checks only two things:
   odd number of items at its break, a chunk of an indefinite-length string
   that is not a definite-length string of the same major type, and a
   two-byte simple value below 32. An item or a missing break that runs past
-  the end of the header is `truncated`.
+  the end of the header is `truncated`. A chunk's major type, and whether
+  it is indefinite, are checked from its first byte, before its head is
+  read, so a chunk of the wrong type is `malformed` even when its head runs
+  past the end of the header.
 - **Bounded depth.** Nesting depth counts items, and the label's value is at
   depth 0. An indefinite-length array or map counts as its definite form
   does, and the chunks of an indefinite-length string are part of it,

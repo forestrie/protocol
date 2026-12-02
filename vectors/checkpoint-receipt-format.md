@@ -46,7 +46,7 @@ throughout the file; `complete_mmr_indices` gives the mapping once.
 |---|---|---|
 | `consistency_pairs` | 231: every ordered pair of complete sizes (210) plus the 21 pairs from the empty origin | run the size-driven fold on `(tree_size_1, tree_size_2, accumulator_from, paths)`; expect `roots_hex`, `right_peak_count`; `roots + right_peaks` must equal `accumulator_to_hex` and the tree's accumulator for `tree_size_2` |
 | `consistency_negatives` | 8 | the fold, or the check around it, must reject; `expect.class` names the reason (below). `base_mismatch` carries `trusted_tree_size_1`, the verifier's own origin, which the proof's `tree_size_1` does not match |
-| `protected_headers` | 147 | decode the protected-header map bytes under ADR-0072 D6 as ADR-0075 amends it, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, definite or indefinite, then every integer label it lists present, then every listed label implemented; a text string is unsupported and never compared), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
+| `protected_headers` | 149 | decode the protected-header map bytes under ADR-0072 D6 as ADR-0075 amends it, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, definite or indefinite, then every integer label it lists present, then every listed label implemented; a text string is unsupported and never compared), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
 | `keys` | 2 | fixed test keys: ES256 private scalar `c1f1…f1`, KS256 private key = Anvil account 0 (`0xf39F…2266`) |
 | `receipts` | 11 | five pairs under both algorithms, and `es256/7-to-8-bare-proof`, the 7→8 ES256 receipt with the bare proof form: rebuild the detached payload from the tree, the `Sig_structure`, the digest; verify `signature_hex` under the key; decode `receipt_cbor_hex` and verify it end to end from the trusted origin `(tree_size_1, accumulator)` |
 | `receipt_negatives` | 8 | must reject: signed size ≠ declared, the signed-size replay (genuine 7→8 receipt with the proof re-declared 7→10; the fold accepts either target, only the signed size distinguishes them), signed size absent, `vds` 2 over 7→8, `vds` 2 from the empty tree, `vds` absent, payload hashed instead of raw, ES256 high-s |
@@ -191,8 +191,11 @@ superseded the length-first exception of
   `reject/crit-lists-float-label`), but its head need not be in shortest
   form (`read/*`, `alg` among them). That holds for a label inside `crit`
   too: it matches the header's label by value, not by its bytes
-  (`crit/non-shortest-label`). `crit` may be an indefinite-length array
-  (`crit/indefinite-array-lists-vds`). A text string in `crit` is
+  (`crit/non-shortest-label`), and for `crit`'s own array head
+  (`crit/non-shortest-array-head`, `98 01`). `crit` may be an
+  indefinite-length array (`crit/indefinite-array-lists-vds`), and is
+  then still refused when empty, though its head carries no count
+  (`reject/crit-empty-indefinite`, `9f ff`). A text string in `crit` is
   `crit_unsupported` without being compared with the header's labels, so
   its absence from the header does not make `crit` invalid
   (`reject/crit-lists-text-label`). Presence comes before support: an

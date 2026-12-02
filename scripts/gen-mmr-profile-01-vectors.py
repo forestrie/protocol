@@ -392,6 +392,7 @@ def fixture():
     novds = peak_receipt_protected(vds=None)
     assert ph[:3] == b"\xa3\x01\x26"
     alg_half = ph[:1] + b"\x01\xf9\xc7\x00" + ph[3:]  # alg -7.0 as a half float, the rest as the peak receipts'
+    alg_1_byte = ph[:1] + b"\x01\x38\x06" + ph[3:]  # alg -7 with a 1-byte argument, the rest as the peak receipts'
     tampered_ts = cv.forestrie_ts_leaf_data((int.from_bytes(s3_ts[1:], "big") + 1).to_bytes(8, "big"))
 
     # The 62 bound (D10.4): the grant's leaf at index 0 under 62 or 63 siblings, its peak signed.
@@ -528,6 +529,11 @@ def fixture():
          reject("vds_unsupported"), "signed with vds 2"),
         ("reject/vds-absent", entry_ref(s3), mint(3, protected=novds, sig=SEALER.sign(cv.sig_structure(novds, nodes[6]))),
          reject("vds_unsupported"), "signed without vds (D7)"),
+        ("accept/alg-1-byte-arg", entry_ref(s3),
+         mint(3, protected=alg_1_byte, sig=SEALER.sign(cv.sig_structure(alg_1_byte, nodes[6]))),
+         accept(peak_hex=nodes[6].hex()),
+         "signed with alg -7 written with a 1-byte argument (38 06): alg is read by value (ADR-0075 D3), so it is "
+         "ES256, and a verifier that picks the algorithm by matching alg's bytes against 26 refuses it"),
         ("reject/alg-half-float", entry_ref(s3),
          mint(3, protected=alg_half, sig=SEALER.sign(cv.sig_structure(alg_half, nodes[6]))), reject("signature_invalid"),
          "signed with alg -7.0 as a half float (f9 c700): alg is an integer (ADR-0075 D3), so a float equal to -7 is "

@@ -264,7 +264,7 @@ is present for every leaf and absent for an interior node.
 - **The payload is always detached** (nil): the verifier supplies the peak. A
   receipt with an attached payload is refused with `receipt_malformed`.
 - **A Forestrie receipt carries exactly one inclusion proof**, and a Forestrie
-  verifier requires exactly one (`receipt_malformed` for more than one). The generic MMR primitives accept several, in
+  verifier requires exactly one (`receipt_malformed` for none or more than one). The generic MMR primitives accept several, in
   increasing order of position.
 - **Every verifier requires**
   `index_height(index) + len(inclusion-path) ≤ 62` (-01 §6.1), refusing with
@@ -477,7 +477,7 @@ the rule is stated (§1.3 and §4 above).
 
 | Reason | Rule it enforces |
 |---|---|
-| `receipt_malformed` | A receipt of inclusion has an attached payload, more than one inclusion proof, the -00 `{1, 2}` map form, a path element that is not 32 bytes, ts-leaf-data on an interior-node proof (D10.1), or an empty ts-leaf-data (`h''`) at any index (§4; ADR-0072 D10.1 to D10.3) |
+| `receipt_malformed` | A receipt of inclusion has an attached payload, no inclusion proof or more than one, the -00 `{1, 2}` map form, a path element that is not 32 bytes, ts-leaf-data on an interior-node proof (D10.1), or an empty ts-leaf-data (`h''`) at any index (§4; ADR-0072 D10.1 to D10.3) |
 | `receipt_count` | Label `394` does not hold exactly one receipt on a Forestrie-Grant or on a statement the caller declares minted by a Forestrie registration service; or, on any other transparent statement, not exactly one receipt verifies under the caller's trust root (§4; [ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)) |
 | `incomplete_tree_size` | A size is not a complete MMR size: a producer asked for a path against one, or a signed `tree-size-2` that is not complete (§1.2, §4; ADR-0072 D10.6) |
 | `size_not_uint` | `tree-size-2` is not a CBOR unsigned integer (§1.2) |

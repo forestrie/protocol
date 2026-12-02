@@ -621,8 +621,9 @@ carried inside it stays core deterministic.
 Verifiers and decoders reject non-canonical encodings on receipt. This is an
 enforced boundary, not an implementation preference a client is free to
 relax. The one exception is a value in a receipt's protected header: a
-verifier steps over it, or reads it by value, without checking how it is
-encoded (§1.3).
+verifier steps over it, checking only that it is well-formed and nests at
+most 16 deep, or reads it by value, and does not check that it is
+canonical (§1.3).
 
 An encoder that does not guarantee deterministic, canonical output is
 unsupported, even where its output is valid CBOR by some other reading.

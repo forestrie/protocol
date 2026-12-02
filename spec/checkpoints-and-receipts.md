@@ -144,13 +144,13 @@ checks only two things:
 
 - **Well-formed.** The value is well-formed CBOR (RFC 8949 §3 and
   Appendix F), else `malformed`. That rules out reserved additional
-  information (28 to 30), additional information 31 on an integer or a tag,
-  a break code that does not close an open indefinite-length string, array
-  or map, an indefinite-length map with an odd number of items at its break,
-  a chunk of an indefinite-length string that is not a definite-length
-  string of the same major type, and a two-byte simple value below 32. An
-  item or a missing break that runs past the end of the header is
-  `truncated`.
+  information (28 to 30), additional information 31 on an unsigned or
+  negative integer or a tag, a break code that does not close an open
+  indefinite-length string, array or map, an indefinite-length map with an
+  odd number of items at its break, a chunk of an indefinite-length string
+  that is not a definite-length string of the same major type, and a
+  two-byte simple value below 32. An item or a missing break that runs past
+  the end of the header is `truncated`.
 - **Bounded depth.** Nesting depth counts items, and the label's value is at
   depth 0. An indefinite-length array or map counts as its definite form
   does, and the chunks of an indefinite-length string are part of it,

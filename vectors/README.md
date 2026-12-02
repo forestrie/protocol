@@ -135,7 +135,7 @@ error type.
 
 | Reason | Where | Meaning |
 |---|---|---|
-| `ts_leaf_data_unsupported` | `ts_leaf_data`, `inclusion_receipts` | ts-leaf-data other than `0x01` and 8 bytes, absent included (D1), where it is read: on every entry checked, whatever the proof's index, and on a leaf peak's receipt |
+| `ts_leaf_data_unsupported` | `ts_leaf_data`, `inclusion_receipts` | ts-leaf-data other than `0x01` and 8 bytes, absent included (D1), where it is read: on a leaf index's proof, a leaf peak's receipt included, and on an entry checked at an interior index when ts-leaf-data is absent; an interior index that carries it is `receipt_malformed` first (D10.1) |
 | `envelope_not_shortest_form` | `statements` | an indefinite length or a head longer than it needs in the outer COSE_Sign1, such as the array head `98 04` (D2) |
 | `envelope_malformed` | `statements`, `transparent_statements` | any other fault of the outer structure: not four elements, an element of the wrong type, a tag other than 18, trailing or missing bytes (D2); for a transparent statement, also an unprotected header the verifier cannot read for 394, such as one holding text that is not UTF-8 |
 | `protected_header_invalid` | `statements` | a protected header that is not valid CBOR (D2): it must be a map whose labels are integers or text strings (a simple value such as `true`, a float, a byte string or a tag is not a label), every text string in it valid UTF-8, nothing nested deeper than 16 (a label's value is depth 0, and each item a container or tag holds is one deeper, as ADR-0072 D6 and KAT-39's depth rows count it), and no label twice; head lengths and key order inside it are the signer's |

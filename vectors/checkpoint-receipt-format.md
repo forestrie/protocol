@@ -46,7 +46,7 @@ throughout the file; `complete_mmr_indices` gives the mapping once.
 |---|---|---|
 | `consistency_pairs` | 231: every ordered pair of complete sizes (210) plus the 21 pairs from the empty origin | run the size-driven fold on `(tree_size_1, tree_size_2, accumulator_from, paths)`; expect `roots_hex`, `right_peak_count`; `roots + right_peaks` must equal `accumulator_to_hex` and the tree's accumulator for `tree_size_2` |
 | `consistency_negatives` | 8 | the fold, or the check around it, must reject; `expect.class` names the reason (below). `base_mismatch` carries `trusted_tree_size_1`, the verifier's own origin, which the proof's `tree_size_1` does not match |
-| `protected_headers` | 133 | decode the protected-header map bytes under ADR-0072 D6 as ADR-0075 amends it, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, definite or indefinite, then every integer label it lists present, then every listed label implemented; a text string is unsupported and never compared), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
+| `protected_headers` | 142 | decode the protected-header map bytes under ADR-0072 D6 as ADR-0075 amends it, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, definite or indefinite, then every integer label it lists present, then every listed label implemented; a text string is unsupported and never compared), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
 | `keys` | 2 | fixed test keys: ES256 private scalar `c1f1…f1`, KS256 private key = Anvil account 0 (`0xf39F…2266`) |
 | `receipts` | 11 | five pairs under both algorithms, and `es256/7-to-8-bare-proof`, the 7→8 ES256 receipt with the bare proof form: rebuild the detached payload from the tree, the `Sig_structure`, the digest; verify `signature_hex` under the key; decode `receipt_cbor_hex` and verify it end to end from the trusted origin `(tree_size_1, accumulator)` |
 | `receipt_negatives` | 8 | must reject: signed size ≠ declared, the signed-size replay (genuine 7→8 receipt with the proof re-declared 7→10; the fold accepts either target, only the signed size distinguishes them), signed size absent, `vds` 2 over 7→8, `vds` 2 from the empty tree, `vds` absent, payload hashed instead of raw, ES256 high-s |
@@ -152,14 +152,16 @@ superseded the length-first exception of
   not UTF-8 (`skip/nested-invalid-utf8`,
   `skip/invalid-utf8-under-unread-label`).
 - **A value is well formed.** Under an unread label, a break code that
-  closes nothing (`reject/break-under-unread-label`, and
+  closes nothing (`reject/break-under-unread-label`;
   `reject/break-in-definite-array`, inside a definite-length array within
-  an indefinite one), an indefinite-length map with a key and no value at
-  its break, a chunk of the wrong type (in a byte string or a text string)
-  or of indefinite length, additional information 31 on an unsigned or
-  negative integer or a tag, reserved additional information
-  (`reject/uint-additional-info-28`), and a two-byte simple value below
-  32 are `malformed`. A header that ends before a break is `truncated`
+  an indefinite one; and `reject/break-in-tag-in-indefinite-array`, a
+  tag's content within an indefinite-length array), an indefinite-length
+  map with a key and no value at its break, a chunk of the wrong type (in
+  a byte string or a text string) or of indefinite length, additional
+  information 31 on an unsigned or negative integer or a tag, reserved
+  additional information on any major type (`reject/*-additional-info-28`
+  for major types 0 to 6, `reject/mt7-additional-info-28` under
+  `tree-size-2`), and a two-byte simple value below 32 are `malformed`. A header that ends before a break is `truncated`
   (`reject/truncated-before-break`).
 - **Label rules bind labels only.** D6.2's int64 bound and its
   integer-or-text-string type apply to the header's own labels. Below an
@@ -170,9 +172,10 @@ superseded the length-first exception of
 - **Nesting stops at 16.** The label's value is depth 0. The `depth-16`
   rows put the deepest item at depth 16 and pass; `skip/depth-16-empty-array`
   ends in an empty array at depth 16, which holds nothing deeper. The
-  `depth-17` rows fail `nesting_too_deep`. Indefinite-length arrays count as
-  definite ones do (`skip/depth-16-indefinite-arrays`,
-  `reject/depth-17-indefinite-arrays`), and the chunks of an
+  `depth-17` rows fail `nesting_too_deep`. Indefinite-length arrays and
+  maps count as definite ones do (`skip/depth-16-indefinite-arrays`,
+  `reject/depth-17-indefinite-arrays`, `skip/depth-16-indefinite-maps`,
+  `reject/depth-17-indefinite-maps`), and the chunks of an
   indefinite-length string add no depth (`skip/depth-16-indefinite-bstr`).
 - **`crit`, `vds` and `tree-size-2` are read by value.** `crit/lists-vds`
   passes; the `reject/crit-*` and `reject/vds-*` rows fail with the reasons

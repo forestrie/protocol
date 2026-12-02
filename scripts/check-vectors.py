@@ -2468,7 +2468,9 @@ def sig_structure(protected: bytes, payload: bytes) -> bytes:
 
 def inclusion_proof(parts: dict):
     """D10.1, D10.3: exactly one inclusion proof, bstr .cbor [index, inclusion-path, ? ts-leaf-data],
-    every path element 32 bytes. Returns (index, path, ts-leaf-data), the last None when absent."""
+    every path element 32 bytes, and no empty ts-leaf-data: a transparency service omits it when it is
+    empty, so a proof has one encoding (-01 §5), and h'' is malformed at any index, before the D1 read.
+    Returns (index, path, ts-leaf-data), the last None when absent."""
     vdp = parts["unprotected"].get(LABEL_VDP)
     proofs = _pairs_dict(vdp).get(-1) if isinstance(vdp, D6Map) else None
     if not isinstance(proofs, list) or len(proofs) != 1:
@@ -2489,6 +2491,8 @@ def inclusion_proof(parts: dict):
         raise Refused("receipt_malformed", "a path element that is not 32 bytes")
     if content[0] + 1 >= 1 << 64:
         raise Refused("receipt_malformed", "an index whose position does not fit 8 bytes")
+    if len(content) == 3 and not content[2]:
+        raise Refused("receipt_malformed", "an empty ts-leaf-data, which is omitted, never encoded")
     return content[0], content[1], content[2] if len(content) == 3 else None
 
 

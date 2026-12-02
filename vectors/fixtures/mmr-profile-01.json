@@ -824,6 +824,20 @@
       "note": "the proof [3, path] without ts-leaf-data"
     },
     {
+      "name": "reject/entry-at-leaf-index-with-empty-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158488303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff04140f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "the proof [3, path, h''] for the entry at leaf index 3: a transparency service omits an empty ts-leaf-data so that a proof has one encoding (-01 §5), so h'' is malformed at any index, refused when the proof is decoded, before the D1 read"
+    },
+    {
       "name": "reject/ts-leaf-data-version-2",
       "entry": {
         "kind": "statement",
@@ -1020,6 +1034,21 @@
         "reason": "ts_leaf_data_unsupported"
       },
       "note": "the peak receipt of leaf peak 10 with its ts-leaf-data left out: a peak receipt of a leaf peak is held to the leaf rule, so the absent ts-leaf-data is unsupported (D1), as for any leaf",
+      "peak_index": 10
+    },
+    {
+      "name": "reject/leaf-peak-receipt-with-empty-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920365840ae25cc84d9bafed1322ed682e74dda9afc931b8a4211e6c6784abbc1ffda72af4844094bc642f41a801302bd40d3a951e964f9a470140d21cc55899fa94c7538",
+        "entry_digest_hex": "6f542607933c82fa7a99af634060b7337bda0a93eeaab8988204872f46486bea"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208144830a8040f6584009aa866f57497995a8963be205f4b29df83ee8eb74d7c7e73dd73e35f3c23aa655d9f919062f5fa5b3f8d04bfaa87c8cbf219fb407a378bf9dedd34c693fc66b",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "the peak receipt of leaf peak 10 with a present but zero-length ts-leaf-data (h''): an empty ts-leaf-data is never encoded (-01 §5), so it is malformed at any index, before the D1 read",
       "peak_index": 10
     },
     {

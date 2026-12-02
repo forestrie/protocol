@@ -96,6 +96,7 @@ IDTIMESTAMP_BASE = 0x019AD40000000000
 PEAK_RECEIPT_ROWS = {"accept/statement-at-10-peak-receipt": 10, "reject/interior-peak-receipt-with-ts-leaf-data": 6,
                      "reject/interior-peak-receipt-with-empty-ts-leaf-data": 6,
                      "reject/leaf-peak-receipt-without-ts-leaf-data": 10,
+                     "reject/leaf-peak-receipt-with-empty-ts-leaf-data": 10,
                      "reject/leaf-peak-receipt-with-tampered-ts-leaf-data": 10}
 CONTENT_1 = b"content-1"
 
@@ -420,6 +421,11 @@ def fixture():
          reject("path_too_long"), "index_height(0) + 63 = 63"),
         ("reject/ts-leaf-data-absent", entry_ref(s3), mint(3, ts=None), reject("ts_leaf_data_unsupported"),
          "the proof [3, path] without ts-leaf-data"),
+        ("reject/entry-at-leaf-index-with-empty-ts-leaf-data", entry_ref(s3), mint(3, ts=b""),
+         reject("receipt_malformed"),
+         "the proof [3, path, h''] for the entry at leaf index 3: a transparency service omits an empty "
+         "ts-leaf-data so that a proof has one encoding (-01 §5), so h'' is malformed at any index, refused when "
+         "the proof is decoded, before the D1 read"),
         ("reject/ts-leaf-data-version-2", entry_ref(s3), mint(3, ts=b"\x02" + s3_ts[1:]), reject("ts_leaf_data_unsupported"),
          "version byte 0x02"),
         ("reject/ts-leaf-data-8-bytes", entry_ref(s3), mint(3, ts=s3_ts[:8]), reject("ts_leaf_data_unsupported"),
@@ -467,6 +473,10 @@ def fixture():
          receipt(ph, [proof(10, [])], peak_sigs[10]).hex(), reject("ts_leaf_data_unsupported"),
          "the peak receipt of leaf peak 10 with its ts-leaf-data left out: a peak receipt of a leaf peak is held "
          "to the leaf rule, so the absent ts-leaf-data is unsupported (D1), as for any leaf"),
+        ("reject/leaf-peak-receipt-with-empty-ts-leaf-data", entry_ref(by_index[10]),
+         receipt(ph, [proof(10, [], b"")], peak_sigs[10]).hex(), reject("receipt_malformed"),
+         "the peak receipt of leaf peak 10 with a present but zero-length ts-leaf-data (h''): an empty "
+         "ts-leaf-data is never encoded (-01 §5), so it is malformed at any index, before the D1 read"),
         ("reject/leaf-peak-receipt-with-tampered-ts-leaf-data", entry_ref(by_index[10]),
          receipt(ph, [proof(10, [], bytes.fromhex(by_index[10]["ts_leaf_data_hex"])[:-1] + b"\xff")],
                  peak_sigs[10]).hex(),

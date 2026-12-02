@@ -409,7 +409,12 @@ log id (`0x00…`), a statement's data-hash input with `d2 84`.
 **ts-leaf-data.** The sequencer fixes it at append and the proof carries it.
 In a Forestrie log it is exactly `0x01` followed by the 8-byte idtimestamp
 where the proof is at a leaf index, `index_height(index) == 0`, and it is
-absent where the index is an interior node (a peak receipt, §1.4). A
+absent where the index is an interior node (a peak receipt, §1.4). An empty
+ts-leaf-data (`h''`) is never encoded: a transparency service omits it when it
+is empty, so that a proof has one encoding
+([-01 §5](https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01#section-5)),
+and a Forestrie verifier refuses `h''` with `receipt_malformed` at any index,
+when it decodes the proof. A
 Forestrie verifier of a proof at a leaf index, a peak receipt of a leaf peak
 included, requires that shape and fails closed with `ts_leaf_data_unsupported`
 before computing the leaf. It refuses ts-leaf-data on an interior-node proof,
@@ -472,7 +477,7 @@ the rule is stated (§1.3 and §4 above).
 
 | Reason | Rule it enforces |
 |---|---|
-| `receipt_malformed` | A receipt of inclusion has an attached payload, more than one inclusion proof, the -00 `{1, 2}` map form, a path element that is not 32 bytes, or ts-leaf-data on an interior-node proof (D10.1) (§4; ADR-0072 D10.1 to D10.3) |
+| `receipt_malformed` | A receipt of inclusion has an attached payload, more than one inclusion proof, the -00 `{1, 2}` map form, a path element that is not 32 bytes, ts-leaf-data on an interior-node proof (D10.1), or an empty ts-leaf-data (`h''`) at any index (§4; ADR-0072 D10.1 to D10.3) |
 | `receipt_count` | Label `394` does not hold exactly one receipt on a Forestrie-Grant or on a statement the caller declares minted by a Forestrie registration service; or, on any other transparent statement, not exactly one receipt verifies under the caller's trust root (§4; [ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)) |
 | `incomplete_tree_size` | A size is not a complete MMR size: a producer asked for a path against one, or a signed `tree-size-2` that is not complete (§1.2, §4; ADR-0072 D10.6) |
 | `size_not_uint` | `tree-size-2` is not a CBOR unsigned integer (§1.2) |

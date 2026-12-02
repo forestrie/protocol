@@ -115,9 +115,14 @@ A tag's content is stepped over as an item, as anything else is.
 
 ### D2 — The map and its labels stay strict (amends ADR-0072 D6.2)
 
-- **The map.** Its head is definite and in shortest form, and it fills
-  the protected byte string.
+- **The map.** The header's major type is checked from its first byte,
+  before its head is read. A header that is not a map is `malformed`,
+  whatever its head holds. The map's head is definite and in shortest
+  form, and the map fills the protected byte string.
 - **Its labels.**
+  - A label's major type is checked from its first byte, before its head
+    is read. A label that is neither an integer nor a text string is
+    `label_type`, whatever its head holds.
   - Each is in shortest form, and is either an integer within int64 or a
     text string. A text label has a definite length
     (`indefinite_length`).
@@ -125,6 +130,10 @@ A tag's content is stepped over as an item, as anything else is.
   - A text label is compared by its bytes and is not checked as UTF-8.
     It cannot match a label a verifier reads.
 - **`crit`** is read as D3 says.
+
+Type comes before the head so that every verifier gives one header one
+reason. A reader that took the head first would call a header of `9f ff`
+`indefinite_length`, and a label of `ff` `malformed`.
 
 ### D3 — A value the verifier reads is read by value (amends ADR-0072 D6.4)
 

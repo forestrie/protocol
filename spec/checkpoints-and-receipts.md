@@ -126,10 +126,15 @@ consistency, in core deterministic CBOR (RFC 8949 §4.2.1). A verifier holds
 the map and its labels to that rule
 ([ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md) D2):
 
+- the header's major type is checked from its first byte, before its head
+  is read: a header that is not a map is `malformed`, whatever its head
+  holds;
 - the map head has a definite length and an argument of the minimum length,
   and the map occupies the whole protected byte string;
-- each label is in shortest form, and is an integer or a text string
-  (`label_type` when it is neither). An integer label outside int64 is
+- each label's major type is likewise checked from its first byte, before
+  its head is read: a label that is neither an integer nor a text string is
+  `label_type`, whatever its head holds;
+- each label is in shortest form. An integer label outside int64 is
   rejected, and a text label has a definite length;
 - the labels strictly increase in bytewise lexicographic order of their
   encodings, so none repeats. A text label is compared by its bytes and is
@@ -504,7 +509,7 @@ the rule is stated (§1.3 and §4 above).
 | `receipt_count` | Label `394` does not hold exactly one receipt on a Forestrie-Grant or on a statement the caller declares minted by a Forestrie registration service; or, on any other transparent statement, not exactly one receipt verifies under the caller's trust root (§4; [ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)) |
 | `incomplete_tree_size` | A size is not a complete MMR size: a producer asked for a path against one, or a signed `tree-size-2` that is not complete (§1.2, §4; ADR-0072 D10.6) |
 | `size_not_uint` | `tree-size-2` is not a CBOR unsigned integer (§1.2) |
-| `label_type` | A protected-header label is neither an integer nor a text string (§1.3) |
+| `label_type` | A protected-header label is neither an integer nor a text string, whatever its head holds (§1.3) |
 | `nesting_too_deep` | An item under a label sits at depth 17 or deeper, an indefinite-length array or map counting as its definite form does (§1.3) |
 | `crit_invalid` | `crit` is not a non-empty array of labels whose integer labels are all present in the protected header. Checked before support (§1.3) |
 | `crit_unsupported` | `crit` lists a label, present in the header, that the verifier does not implement, or a text string, which is never compared with the header's labels (§1.3) |
@@ -513,7 +518,7 @@ the rule is stated (§1.3 and §4 above).
 | `signed_size_missing`, `signed_size_mismatch` | The protected header has no `tree-size-2`, or its `tree-size-2` is not the size the proofs reach; for a relayed chain, not the last step's (§1.2, §1.3) |
 | `chain_not_contiguous` | A relayed step's `tree-size-1` is not the previous step's `tree-size-2`, or the first step's is not the verifier's trusted base (§1.2) |
 | `shortest_form`, `key_order`, `duplicate_key`, `indefinite_length`, `key_beyond_int64`, `trailing_bytes` | The protected header's map or its labels break the rules of §1.3: a head not in shortest form, labels not in bytewise order, a label twice, an indefinite-length map or text label, an integer label outside int64, or bytes after the map. None applies inside a label's value |
-| `malformed`, `truncated` | The protected header, or a value in it, is not well-formed CBOR (`malformed`), or an item, or a missing break, runs past the end of the header (`truncated`) (§1.3) |
+| `malformed`, `truncated` | The protected header is not a map, whatever its head holds, or it or a value in it is not well-formed CBOR (`malformed`); or an item, or a missing break, runs past the end of the header (`truncated`) (§1.3) |
 | `grant_payload_mismatch` | A Forestrie-Grant's `-65538` fields do not hash to its signed payload, or are absent, not a byte string, not deterministic CBOR, or off the fixed widths of the grant and leaf format (keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned 64-bit integers). The fields sit in the unprotected header and carry log authority, so a grant verifier checks their widths and recomputes the inner hash from them ([log-authority-and-grants.md](./log-authority-and-grants.md); ADR-0072 D3) |
 
 Receipts of consistency keep the form [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md)

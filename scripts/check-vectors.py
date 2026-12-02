@@ -2335,13 +2335,15 @@ def _label(data: bytes, off: int):
 
 
 def d6_protected_header(data: bytes) -> dict:
-    """A receipt's protected header, under ADR-0072 D6 as ADR-0075 amends it. The map head is definite
-    and in shortest form, and the map fills the protected byte string. The labels strictly increase in
-    bytewise order, so none repeats (D2). Each value is stepped over (D1). The value of a label in
-    READ_LABELS is then read by value (D3); any other label holds STEPPED_OVER."""
-    major, _, n, off = _d6_head(data, 0)
-    if major != 5:
-        raise Refused("malformed", "the protected header is not a map")
+    """A receipt's protected header, under ADR-0072 D6 as ADR-0075 amends it. Its major type is checked
+    from its first byte before its head is read, so a header that is not a map is malformed, whatever
+    its head holds; an empty one is truncated. The map head is definite and in shortest form, and the
+    map fills the protected byte string. The labels strictly increase in bytewise order, so none
+    repeats (D2). Each value is stepped over (D1). The value of a label in READ_LABELS is then read by
+    value (D3); any other label holds STEPPED_OVER."""
+    if data and data[0] >> 5 != 5:
+        raise Refused("malformed", f"the protected header is major type {data[0] >> 5}, not a map")
+    _, _, n, off = _d6_head(data, 0)
     labels, prev = {}, None
     for _ in range(n):
         start = off
@@ -3138,6 +3140,12 @@ SELF_TEST_MUTATIONS = [
      _header_verdict("reject/negative-label-not-shortest", ACCEPT_SIZE_8)),
     ("checkpoint-receipt-kat39.json", "an indefinite-length array label refused for its head, not its type",
      _header_verdict("reject/indefinite-array-label", {"result": "reject", "reason": "indefinite_length"})),
+    ("checkpoint-receipt-kat39.json", "a break where a label goes refused for its head, not its type",
+     _header_verdict("reject/break-as-label", {"result": "reject", "reason": "malformed"})),
+    ("checkpoint-receipt-kat39.json", "a header that is an indefinite-length array refused for its head, not its type",
+     _header_verdict("reject/header-indefinite-array", {"result": "reject", "reason": "indefinite_length"})),
+    ("checkpoint-receipt-kat39.json", "a header that is an array with a non-shortest head refused for its head, not its type",
+     _header_verdict("reject/header-array-head-not-shortest", {"result": "reject", "reason": "shortest_form"})),
     ("checkpoint-receipt-kat39.json", "a text string in crit compared with the header's labels",
      _header_verdict("reject/crit-lists-text-label", {"result": "reject", "reason": "crit_invalid"})),
     ("checkpoint-receipt-kat39.json", "crit's support checked before the presence of its labels",

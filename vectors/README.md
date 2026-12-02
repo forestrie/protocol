@@ -17,7 +17,7 @@ receipts go on verifying ([Golden grant receipt](#golden-grant-receipt)).
 | Cross-language fixtures | `fixtures/leaf_vectors.json`, `fixtures/grant_vectors.json`, `fixtures/grant_vectors_negative.json` | the -01 grant leaf and the grant wire format |
 | Draft -01 known answers | `fixtures/mmr-profile-01-known-answers.json` | the working group's MMR(39), inclusion and consistency proofs, and the sizes the fold cannot tell apart, computed with -01 leaves |
 | MMR profile -01 | `fixtures/mmr-profile-01.json` | leaf values, ts-leaf-data, entry-digests and the strict statement envelope, peak receipts, receipts of inclusion and their refusals, the 62 bound, and receipts at 394 |
-| Checkpoint receipt KAT-39 | `fixtures/checkpoint-receipt-kat39.json`, described in [checkpoint-receipt-format.md](checkpoint-receipt-format.md) | the working group's tree, the consistency fold, the rejected proof shapes, the protected-header classes of ADR-0072 D6, as [ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md) amends it, and D7 (152 rows), and signed receipts of consistency under both algorithms (11 receipts, 8 refused receipts, 3 chains) |
+| Checkpoint receipt KAT-39 | `fixtures/checkpoint-receipt-kat39.json`, described in [checkpoint-receipt-format.md](checkpoint-receipt-format.md) | the working group's tree, the consistency fold, the rejected proof shapes, the protected-header classes of ADR-0072 D6, as [ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md) amends it, and D7 (155 rows), and signed receipts of consistency under both algorithms (11 receipts, 8 refused receipts, 3 chains) |
 | Golden grant receipt | `golden/grant-genesis.cbor`, `golden/grant-receipt.cbor`, `golden/manifest.json` | a complete offline verification from a forest genesis document to a sealed grant |
 | Burial bundle | `golden/burial/sth-000{0,1,2,3}.cbor`, `golden/burial/burial-receipt.cbor`, `golden/burial/manifest.json` | a retained checkpoint chain and a receipt whose peak the log has since buried |
 | Delegate-key voucher | `fixtures/delegate-key-voucher.json` | the registrar voucher's claims map, including claim 4 (`notAfter`), and its expiry rule |
@@ -599,7 +599,7 @@ KAT-39 copies, at each repository's `main`:
 | forestrie-cli | none | – | – |
 
 Each library moves its copy to the -01 file, whose SHA-256 is
-`8a3cde91f0ed80e9860e9b9a3ec729577606fc32208f948c8f14f0004c2b5b4f` (its
+`63fe04df20fd973d99fbb98f6f0923138e313259c876576f815c63058d4c64bf` (its
 `SHA256SUMS` entry), together with the -01 sets it adopts.
 
 ## Running the checks

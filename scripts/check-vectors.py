@@ -2085,6 +2085,15 @@ def read_ts_leaf_data(ts_leaf_data: bytes) -> bytes:
     return ts_leaf_data[1:]
 
 
+def refuse_interior_ts_leaf_data(index: int, ts_leaf_data) -> None:
+    """D10.1: ts-leaf-data is present for every Forestrie leaf and absent for an interior node. Keyed
+    on the index's height, not on the kind of receipt: present on an interior node (height above 0),
+    whatever its shape (an empty byte string included), is receipt_malformed, before it is read. None
+    is absent."""
+    if index_height(index) > 0 and ts_leaf_data is not None:
+        raise Refused("receipt_malformed", "ts-leaf-data on an interior-node proof (D10.1)")
+
+
 # --- D6: core deterministic CBOR, as a receipt's protected header must be ----------------------
 
 def _d6_head(data: bytes, off: int):
@@ -2459,7 +2468,9 @@ def sig_structure(protected: bytes, payload: bytes) -> bytes:
 
 def inclusion_proof(parts: dict):
     """D10.1, D10.3: exactly one inclusion proof, bstr .cbor [index, inclusion-path, ? ts-leaf-data],
-    every path element 32 bytes. Returns (index, path, ts-leaf-data)."""
+    every path element 32 bytes, and no empty ts-leaf-data: a transparency service omits it when it is
+    empty, so a proof has one encoding (-01 §5), and h'' is malformed at any index, before the D1 read.
+    Returns (index, path, ts-leaf-data), the last None when absent."""
     vdp = parts["unprotected"].get(LABEL_VDP)
     proofs = _pairs_dict(vdp).get(-1) if isinstance(vdp, D6Map) else None
     if not isinstance(proofs, list) or len(proofs) != 1:
@@ -2480,7 +2491,9 @@ def inclusion_proof(parts: dict):
         raise Refused("receipt_malformed", "a path element that is not 32 bytes")
     if content[0] + 1 >= 1 << 64:
         raise Refused("receipt_malformed", "an index whose position does not fit 8 bytes")
-    return content[0], content[1], content[2] if len(content) == 3 else b""
+    if len(content) == 3 and not content[2]:
+        raise Refused("receipt_malformed", "an empty ts-leaf-data, which is omitted, never encoded")
+    return content[0], content[1], content[2] if len(content) == 3 else None
 
 
 def refuse_high_s(sig: bytes) -> None:
@@ -2499,6 +2512,10 @@ def verify_inclusion(receipt: bytes, entry_digest: bytes, sealer) -> dict:
     if parts["payload"] is not None:
         raise Refused("receipt_malformed", "an attached payload (D10.2)")
     index, path, ts_leaf_data = inclusion_proof(parts)
+    refuse_interior_ts_leaf_data(index, ts_leaf_data)
+    # An entry is a leaf, so its check reads ts-leaf-data whatever the index: absent at an interior
+    # index is ts_leaf_data_unsupported. No separate leaf-index check is needed.
+    ts_leaf_data = b"" if ts_leaf_data is None else ts_leaf_data
     idtimestamp = read_ts_leaf_data(ts_leaf_data)
     peak = included_root(index, leaf_value(index, ts_leaf_data, entry_digest), path)
     refuse_high_s(parts["signature"])
@@ -2519,8 +2536,10 @@ def verify_peak_receipt(receipt: bytes, peak: bytes, sealer, leaf_entry_digest: 
     index, path, ts_leaf_data = inclusion_proof(parts)
     if path:
         raise Refused("receipt_malformed", "a peak receipt has an empty path")
-    if bool(ts_leaf_data) != (index_height(index) == 0):
-        raise Refused("receipt_malformed", "ts-leaf-data is present exactly for a leaf (D9, D10.1)")
+    refuse_interior_ts_leaf_data(index, ts_leaf_data)
+    ts_leaf_data = b"" if ts_leaf_data is None else ts_leaf_data
+    if index_height(index) == 0:
+        read_ts_leaf_data(ts_leaf_data)  # a leaf peak is held to the leaf rule (D1)
     if leaf_entry_digest is not None and ts_leaf_data and leaf_value(index, ts_leaf_data, leaf_entry_digest) != peak:
         raise Refused("signature_invalid", "the ts-leaf-data does not rebuild the peak from the leaf's entry-digest")
     refuse_high_s(parts["signature"])
@@ -2814,6 +2833,15 @@ def check_mmr_profile_01() -> int:
         got = _verdict(lambda: {"peak_hex": verify_inclusion(bytes.fromhex(row["receipt_hex"]), entry_digest_of(row["entry"]), sealer)["peak"].hex()})
         if got != row["expect"]:
             problem("inclusion_receipts", row, f"expect {row['expect']}, got {got}")
+        if "peak_index" in row:
+            # A peak receipt is a complete receipt of inclusion (D9): as the receipt of its peak, it gets the
+            # same verdict. A leaf peak's entry rebuilds the peak from its ts-leaf-data.
+            p = row["peak_index"]
+            leaf_digest = entry_digest_of(row["entry"]) if index_height(p) == 0 else None
+            got = _verdict(lambda: {"peak_hex": nodes[verify_peak_receipt(bytes.fromhex(row["receipt_hex"]), nodes[p],
+                                                                          sealer, leaf_digest)].hex()})
+            if got != row["expect"]:
+                problem("inclusion_receipts", row, f"as the receipt of peak {p}: expect {row['expect']}, got {got}")
 
     for row in v["inclusion_paths"]:
         got = _verdict(lambda: {"path_indices": inclusion_proof_path(row["index"], row["tree_size"] - 1)})

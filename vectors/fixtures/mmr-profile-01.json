@@ -764,7 +764,8 @@
         "result": "accept",
         "peak_hex": "ca73374e3d4070474e0944761eb814bd794d7711239f70b84558ee96be2fcd0d"
       },
-      "note": "a leaf that is a peak: its peak receipt verifies as it is (D9)"
+      "note": "a leaf that is a peak: its peak receipt verifies as it is (D9)",
+      "peak_index": 10
     },
     {
       "name": "accept/path-bound-62",
@@ -821,6 +822,20 @@
         "reason": "ts_leaf_data_unsupported"
       },
       "note": "the proof [3, path] without ts-leaf-data"
+    },
+    {
+      "name": "reject/entry-at-leaf-index-with-empty-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158488303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff04140f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "the proof [3, path, h''] for the entry at leaf index 3: a transparency service omits an empty ts-leaf-data so that a proof has one encoding (-01 §5), so h'' is malformed at any index, refused when the proof is decoded, before the D1 read"
     },
     {
       "name": "reject/ts-leaf-data-version-2",
@@ -935,6 +950,34 @@
       "note": "proofs for indexes 3 and 4 under one peak; a Forestrie receipt carries one (D10.3)"
     },
     {
+      "name": "reject/no-inclusion-proofs",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca12080f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "396 -> {-1: []}: a decoder may carry zero or several inclusion proofs, but a Forestrie verifier requires exactly one (D10.3), so none is malformed"
+    },
+    {
+      "name": "reject/no-verifiable-data-proofs",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a0f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "no 396 label in the unprotected header, so no inclusion proof: a Forestrie verifier requires exactly one (D10.3)"
+    },
+    {
       "name": "reject/map-form-proof",
       "entry": {
         "kind": "statement",
@@ -975,6 +1018,137 @@
         "reason": "receipt_malformed"
       },
       "note": "the peak receipt of the leaf at index 10 with its empty path written as the empty map (0xa0), not the empty array (0x80): the path is an array (D10.3), and a decoder that reads both as an empty list accepts it"
+    },
+    {
+      "name": "reject/interior-peak-receipt-with-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca120814d8306804901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "the peak receipt of interior peak 6 with the ts-leaf-data of the leaf at index 3 copied into its proof: ts-leaf-data is present for every Forestrie leaf and absent for an interior node (D10.1), so it is malformed whichever way it is verified",
+      "peak_index": 6
+    },
+    {
+      "name": "reject/interior-peak-receipt-with-empty-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca120814483068040f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "the peak receipt of interior peak 6 with a present but zero-length ts-leaf-data (h''): present, whatever its shape, is malformed on an interior node (D10.1); an empty value is not absent",
+      "peak_index": 6
+    },
+    {
+      "name": "reject/leaf-peak-receipt-without-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920365840ae25cc84d9bafed1322ed682e74dda9afc931b8a4211e6c6784abbc1ffda72af4844094bc642f41a801302bd40d3a951e964f9a470140d21cc55899fa94c7538",
+        "entry_digest_hex": "6f542607933c82fa7a99af634060b7337bda0a93eeaab8988204872f46486bea"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208143820a80f6584009aa866f57497995a8963be205f4b29df83ee8eb74d7c7e73dd73e35f3c23aa655d9f919062f5fa5b3f8d04bfaa87c8cbf219fb407a378bf9dedd34c693fc66b",
+      "expect": {
+        "result": "reject",
+        "reason": "ts_leaf_data_unsupported"
+      },
+      "note": "the peak receipt of leaf peak 10 with its ts-leaf-data left out: a peak receipt of a leaf peak is held to the leaf rule, so the absent ts-leaf-data is unsupported (D1), as for any leaf",
+      "peak_index": 10
+    },
+    {
+      "name": "reject/leaf-peak-receipt-with-empty-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920365840ae25cc84d9bafed1322ed682e74dda9afc931b8a4211e6c6784abbc1ffda72af4844094bc642f41a801302bd40d3a951e964f9a470140d21cc55899fa94c7538",
+        "entry_digest_hex": "6f542607933c82fa7a99af634060b7337bda0a93eeaab8988204872f46486bea"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208144830a8040f6584009aa866f57497995a8963be205f4b29df83ee8eb74d7c7e73dd73e35f3c23aa655d9f919062f5fa5b3f8d04bfaa87c8cbf219fb407a378bf9dedd34c693fc66b",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "the peak receipt of leaf peak 10 with a present but zero-length ts-leaf-data (h''): an empty ts-leaf-data is never encoded (-01 §5), so it is malformed at any index, before the D1 read",
+      "peak_index": 10
+    },
+    {
+      "name": "reject/leaf-peak-receipt-with-tampered-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920365840ae25cc84d9bafed1322ed682e74dda9afc931b8a4211e6c6784abbc1ffda72af4844094bc642f41a801302bd40d3a951e964f9a470140d21cc55899fa94c7538",
+        "entry_digest_hex": "6f542607933c82fa7a99af634060b7337bda0a93eeaab8988204872f46486bea"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca120814d830a804901019ad400000000fff6584009aa866f57497995a8963be205f4b29df83ee8eb74d7c7e73dd73e35f3c23aa655d9f919062f5fa5b3f8d04bfaa87c8cbf219fb407a378bf9dedd34c693fc66b",
+      "expect": {
+        "result": "reject",
+        "reason": "signature_invalid"
+      },
+      "note": "the peak receipt of leaf peak 10 with the last byte of its ts-leaf-data changed to a well-formed but different idtimestamp: the unsigned ts-leaf-data no longer rebuilds the signed peak from the entry's entry-digest, so a verifier that reads it without binding it to the peak accepts",
+      "peak_index": 10
+    },
+    {
+      "name": "reject/entry-at-interior-index-with-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca12081582f83058158204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "the entry at index 3 checked against a proof at interior index 5, its parent, carrying the entry's own ts-leaf-data: ts-leaf-data on an interior-node proof is malformed (D10.1), whatever its shape, before it is read"
+    },
+    {
+      "name": "reject/entry-at-interior-index-with-version-2-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca12081582f83058158204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414902019ad40000000002f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "the entry at index 3 checked against a proof at interior index 5 carrying a version 0x02 ts-leaf-data, which the leaf rule would refuse as unsupported (D1): the interior-node refusal comes first (D10.1), before the value is read, so a verifier that reads first or refuses only a Forestrie-shaped value fails"
+    },
+    {
+      "name": "reject/entry-at-interior-index-with-empty-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca12081582683058158204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff04140f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "receipt_malformed"
+      },
+      "note": "the entry at index 3 checked against a proof at interior index 5 carrying a present but zero-length ts-leaf-data (h''): present is malformed on an interior-node proof (D10.1), empty or not"
+    },
+    {
+      "name": "reject/entry-at-interior-index-without-ts-leaf-data",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca12081582582058158204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff041f658405fda16827e4840bff2f4ad9b3979bbf4eba0443bbb7c5b040fb264e4ff2a6f651bd34ce11c810035d9432df77a32f3732d3c7310b3c5d551e8259491d8c45261",
+      "expect": {
+        "result": "reject",
+        "reason": "ts_leaf_data_unsupported"
+      },
+      "note": "the entry at index 3 checked against a proof at interior index 5 with no ts-leaf-data: an entry is a leaf, so its check reads ts-leaf-data and the absent value is unsupported (D1); no separate leaf-index check is needed"
     },
     {
       "name": "reject/short-path-element",

@@ -3131,6 +3131,8 @@ SELF_TEST_MUTATIONS = [
      _header_verdict("skip/depth-16-empty-indefinite-map", {"result": "reject", "reason": "nesting_too_deep"})),
     ("checkpoint-receipt-kat39.json", "an indefinite-length text label accepted",
      _header_verdict("reject/indefinite-text-label", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a text label whose length is not in shortest form accepted, so one text label can repeat",
+     _header_verdict("reject/text-label-length-not-shortest", ACCEPT_SIZE_8)),
     ("checkpoint-receipt-kat39.json", "a text string in crit compared with the header's labels",
      _header_verdict("reject/crit-lists-text-label", {"result": "reject", "reason": "crit_invalid"})),
     ("checkpoint-receipt-kat39.json", "crit's support checked before the presence of its labels",

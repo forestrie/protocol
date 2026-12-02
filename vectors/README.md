@@ -539,8 +539,9 @@ in the file has such labels, so no other vector depends on the order.
 
 `scripts/check-vectors.py` recomputes every hash, digest, signer and leaf,
 decodes every statement strictly, and runs the audit on each case's bytes.
-`--self-test` mutates the delegated-spend fixtures in memory and fails
-unless the checks catch every mutation.
+`--self-test` requires each check to pass its fixture unmutated, then
+mutates the fixtures in memory and fails unless the checks catch every
+mutation.
 
 ## Payment nonce
 

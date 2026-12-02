@@ -3269,7 +3269,9 @@ SELF_TEST_MUTATIONS = [
 
 
 def self_test() -> int:
-    """Run the checks on mutated copies of the delegated-spend fixtures; each must fail."""
+    """Run the checks on mutated copies of the fixtures; each must fail. Each check must first pass its
+    fixture unmutated, so a check that is removed, or that reports a problem whatever it is given,
+    fails the self-test rather than being counted as catching every mutation."""
     import contextlib
     import copy
     import io
@@ -3277,6 +3279,16 @@ def self_test() -> int:
     checks = {"erc7710-statements.json": check_delegated_spend_statements, "payment-nonce.json": check_payment_nonce,
               "erc7710-leaf-salt-v1.json": check_leaf_salt, "mmr-profile-01.json": check_mmr_profile_01,
               "checkpoint-receipt-kat39.json": check_kat39}
+    broken = 0
+    for name, check in checks.items():
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                baseline = check()
+        except (ValueError, KeyError, IndexError, TypeError, StopIteration):
+            baseline = 1
+        if baseline:
+            print(f"self-test: {name}: the unmutated fixture fails its check, so no mutation can be told apart")
+            broken += 1
     missed = 0
     for name, what, mutate in SELF_TEST_MUTATIONS:
         fixture = copy.deepcopy(load(name))
@@ -3292,9 +3304,9 @@ def self_test() -> int:
         if not found:
             print(f"self-test: {name}: {what}: the checker reported nothing")
             missed += 1
-    print(f"{'FAIL' if missed else 'OK'}: self-test, {len(SELF_TEST_MUTATIONS) - missed} of "
-          f"{len(SELF_TEST_MUTATIONS)} mutations caught")
-    return 1 if missed else 0
+    print(f"{'FAIL' if missed or broken else 'OK'}: self-test, {len(checks) - broken} of {len(checks)} fixtures "
+          f"pass unmutated, {len(SELF_TEST_MUTATIONS) - missed} of {len(SELF_TEST_MUTATIONS)} mutations caught")
+    return 1 if missed or broken else 0
 
 
 def main() -> int:

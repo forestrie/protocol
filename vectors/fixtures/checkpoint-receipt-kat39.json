@@ -1,12 +1,12 @@
 {
- "version": 2,
- "description": "Checkpoint receipt of consistency KAT over the canonical 39-node MMR of draft-ietf-scitt-receipts-mmr-profile-01 (the working group's known-answer tree): tree, size-driven fold (consistent_roots_for_sizes), rejected proof shapes, protected-header classes (protocol ADR-0072 D6, D7), and signed receipts under fixed test keys.",
+ "version": 3,
+ "description": "Checkpoint receipt of consistency KAT over the canonical 39-node MMR of draft-ietf-scitt-receipts-mmr-profile-01 (the working group's known-answer tree): tree, size-driven fold (consistent_roots_for_sizes), rejected proof shapes, protected-header classes (protocol ADR-0072 D6 as ADR-0075 amends it, and D7), and signed receipts under fixed test keys.",
  "generator": "robinbryce/merkle-mountain-range-proofs scripts/gen_checkpoint_receipt_kat39.py",
  "conventions": {
   "hex": "unprefixed lowercase",
   "sizes": "node counts; MMR(size) has size nodes; tree_size_1 = 0 is the empty origin",
   "protected_header": "deterministic CBOR map {1: alg, 395: 3, -65933: tree_size_2}, keys in the bytewise lexicographic order of their encodings (RFC 8949 section 4.2.1)",
-  "header_verdicts": "decode under protocol ADR-0072 D6, then compare vds with the trusted value 3 (D7; a missing vds, or a value that is not the integer 3 such as a float or a tagged 3, is vds_unsupported, and only an integer other than 3 is vds_mismatch), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, then every label it lists must be present, then every listed label must be implemented), then read tree-size-2 (-65933); D6.2's label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label, and the int64 rule of D6.2 likewise applies only to those labels, never to an integer below an unread label; each reject row has one defect",
+  "header_verdicts": "decode under protocol ADR-0072 D6 as ADR-0075 amends it: the map head definite and in shortest form, the map filling the protected byte string; each label in shortest form, an integer within int64 or a definite-length text string, compared by its bytes and never checked as UTF-8, the labels strictly increasing in bytewise order (ADR-0075 D2); the value of every label stepped over, checked only as well-formed CBOR (RFC 8949 section 3 and Appendix F) nesting at most 16 deep, the value at depth 0, an indefinite-length array or map counting as its definite form does and the chunks of an indefinite-length string adding no depth (D1); a value the verifier reads (alg, crit, vds, tree-size-2) read by value, whatever its encoding (D3). Then compare vds with the trusted value 3 (ADR-0072 D7; a missing vds, or a value that is not the integer 3 such as a float or a tagged 3, is vds_unsupported, and only an integer other than 3 is vds_mismatch), then read crit (label 2) with labels 1, 395 and -65933 implemented (crit must be a non-empty array, definite or indefinite, of integer labels each present in the header or text strings, then every listed label must be implemented; a text string names a label no Forestrie verifier implements, so it is unsupported and never compared with the header's labels), then read tree-size-2 (-65933); the label-type rule (an integer or a text string) applies only to the labels of the protected header, never to map keys below an unread label, and the int64 rule likewise applies only to those labels, never to an integer below an unread label; each reject row has one defect",
   "detached_payload": "raw concatenation of the accumulator peaks of tree_size_2, descending height, no framing",
   "sig_structure": "['Signature1', bstr(protected), bstr(''), bstr(payload)] as CBOR",
   "es256": "ECDSA P-256 over sha256(sig_structure); signature r||s, 64 bytes, low-s",
@@ -7229,7 +7229,7 @@
   {
    "name": "skip/mt7-half-nan",
    "hex": "a4012607f97e0019018b033a0001018c08",
-   "note": "{7: NaN} as f9 7e00, the one NaN encoding allowed",
+   "note": "{7: NaN} as f9 7e00, the NaN core deterministic encoding writes",
    "expect": {
     "result": "accept",
     "tree_size_2": 8
@@ -7301,7 +7301,7 @@
   {
    "name": "skip/uint-beyond-int64-under-unread-label",
    "hex": "a40126071b800000000000000019018b033a0001018c08",
-   "note": "{7: 2^63}; D6.3 skips an unread label's value whatever it holds, the int64 rule of D6.2 applies to labels only",
+   "note": "{7: 2^63}; an unread label's value is stepped over whatever it holds (ADR-0075 D1), and the int64 rule applies to labels only (D2)",
    "expect": {
     "result": "accept",
     "tree_size_2": 8
@@ -7346,7 +7346,7 @@
   {
    "name": "skip/tag-under-unread-label",
    "hex": "a4012607c10819018b033a0001018c08",
-   "note": "{7: 1(8)}; tags are not interpreted, their content is checked as an item",
+   "note": "{7: 1(8)}; tags are not interpreted, their content is stepped over as an item",
    "expect": {
     "result": "accept",
     "tree_size_2": 8
@@ -7355,7 +7355,7 @@
   {
    "name": "skip/bignum-with-leading-zero",
    "hex": "a4012607c242000119018b033a0001018c08",
-   "note": "{7: 2(h'0001')}; the content of a bignum tag is checked as a byte string only",
+   "note": "{7: 2(h'0001')}; the content of a bignum tag is stepped over as a byte string, not read as a number",
    "expect": {
     "result": "accept",
     "tree_size_2": 8
@@ -7364,7 +7364,7 @@
   {
    "name": "skip/nested-containers",
    "hex": "a40126078301a161614101c12019018b033a0001018c08",
-   "note": "{7: [1, {\"a\": h'01'}, 1(-1)]}; every item checked, none read",
+   "note": "{7: [1, {\"a\": h'01'}, 1(-1)]}; every item stepped over, none read",
    "expect": {
     "result": "accept",
     "tree_size_2": 8
@@ -7373,7 +7373,7 @@
   {
    "name": "skip/nested-map-bstr-key",
    "hex": "a4012607a141010019018b033a0001018c08",
-   "note": "{7: {h'01': 0}}; below an unread label a map key is any item, D6.2's label-type rule does not apply",
+   "note": "{7: {h'01': 0}}; below an unread label a map key is any item, the label-type rule of ADR-0075 D2 does not apply",
    "expect": {
     "result": "accept",
     "tree_size_2": 8
@@ -7443,9 +7443,315 @@
    }
   },
   {
+   "name": "skip/mt7-single-float-1.0",
+   "hex": "a4012607fa3f80000019018b033a0001018c08",
+   "note": "{7: 1.0} as a single, though a half holds it: a float's form is not checked",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/mt7-double-float-1.0",
+   "hex": "a4012607fb3ff000000000000019018b033a0001018c08",
+   "note": "{7: 1.0} as a double",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/mt7-double-100000",
+   "hex": "a4012607fb40f86a000000000019018b033a0001018c08",
+   "note": "{7: 100000.0} as a double, though a single holds it",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/mt7-double-nan",
+   "hex": "a4012607fb7ff800000000000019018b033a0001018c08",
+   "note": "{7: NaN} as a double: a NaN's form is not checked",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/mt7-half-nan-payload",
+   "hex": "a4012607f97e0119018b033a0001018c08",
+   "note": "{7: NaN} with a payload, as a half float",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/mt7-half-nan-negative",
+   "hex": "a4012607f9fe0019018b033a0001018c08",
+   "note": "{7: negative NaN} as a half float",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nested-half-signalling-nan",
+   "hex": "a401260781f97c0119018b033a0001018c08",
+   "note": "{7: [signalling NaN as a half float]}",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/mt7-single-subnormal-half",
+   "hex": "a4012607fa3380000019018b033a0001018c08",
+   "note": "{7: 2^-24} as a single, though a half holds it as a subnormal",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/mt7-single-inf",
+   "hex": "a4012607fa7f80000019018b033a0001018c08",
+   "note": "{7: Infinity} as a single",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/mt7-double-inf",
+   "hex": "a4012607fb7ff000000000000019018b033a0001018c08",
+   "note": "{7: Infinity} as a double",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nested-single-float-1.0",
+   "hex": "a401260781fa3f80000019018b033a0001018c08",
+   "note": "{7: [1.0 as a single]}",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nested-non-shortest-int",
+   "hex": "a401260781180019018b033a0001018c08",
+   "note": "{7: [0 as a 1-byte argument]}: the length of a head is not checked",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/array-count-not-shortest",
+   "hex": "a401260798010019018b033a0001018c08",
+   "note": "{7: [0]} with the array count as a 1-byte argument",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/map-count-not-shortest",
+   "hex": "a4012607b801000019018b033a0001018c08",
+   "note": "{7: {0: 0}} with the map count as a 1-byte argument",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/bstr-length-not-shortest",
+   "hex": "a401260758010119018b033a0001018c08",
+   "note": "{7: h'01'} with the byte-string length as a 1-byte argument",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/tstr-length-not-shortest",
+   "hex": "a401260778016119018b033a0001018c08",
+   "note": "{7: \"a\"} with the text-string length as a 1-byte argument",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/negative-int-not-shortest",
+   "hex": "a4012607380019018b033a0001018c08",
+   "note": "{7: -1} with the negative integer's argument as 1 byte",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/tag-head-not-shortest",
+   "hex": "a4012607d8010819018b033a0001018c08",
+   "note": "{7: 1(8)} with the tag number as a 1-byte argument",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/indefinite-bstr",
+   "hex": "a40126075f4101ff19018b033a0001018c08",
+   "note": "{7: (_ h'01')}: an indefinite-length byte string of one chunk",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/indefinite-tstr",
+   "hex": "a40126077f6161ff19018b033a0001018c08",
+   "note": "{7: (_ \"a\")}: an indefinite-length text string of one chunk",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nested-indefinite-array",
+   "hex": "a4012607819fff19018b033a0001018c08",
+   "note": "{7: [[_ ]]}: an indefinite-length array below the label",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nested-map-key-order",
+   "hex": "a4012607a20200010019018b033a0001018c08",
+   "note": "{7: {2: 0, 1: 0}}: the key order of a nested map is not checked",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nested-duplicate-key",
+   "hex": "a4012607a20100010019018b033a0001018c08",
+   "note": "{7: {1: 0, 1: 0}}: a key repeated in a nested map is not looked for (ADR-0075 D5)",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/nested-invalid-utf8",
+   "hex": "a40126078161ff19018b033a0001018c08",
+   "note": "{7: [tstr(0xff)]}: text is not checked as UTF-8",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/invalid-utf8-under-unread-label",
+   "hex": "a401260761ff19018b033a0001018c08",
+   "note": "{7: tstr(0xff)}",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/cwt-claims-keys-out-of-order",
+   "hex": "a401260fa20263737562016369737319018b033a0001018c08",
+   "note": "{1: -7, 15: {2: \"sub\", 1: \"iss\"}, 395: 3, -65933: 8}: CWT Claims (label 15) with its keys out of order, stepped over",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/indefinite-map",
+   "hex": "a4012607bf0000ff19018b033a0001018c08",
+   "note": "{7: {_ 0: 0}}: an indefinite-length map under an unread label; the header's own map head stays definite (reject/indefinite-map)",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/indefinite-bstr-no-chunks",
+   "hex": "a40126075fff19018b033a0001018c08",
+   "note": "{7: (_ )}: an indefinite-length byte string of no chunks",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/depth-16-indefinite-arrays",
+   "hex": "a40126079f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f00ffffffffffffffffffffffffffffffff19018b033a0001018c08",
+   "note": "sixteen indefinite-length arrays: each counts as its definite form does, so the integer sits at depth 16",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "skip/depth-16-indefinite-bstr",
+   "hex": "a4012607818181818181818181818181818181815f4101ff19018b033a0001018c08",
+   "note": "sixteen arrays around an indefinite-length byte string of one chunk: the string sits at depth 16, and its chunk is part of it, adding no depth",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "read/non-shortest-value-4-byte",
+   "hex": "a3012619018b033a0001018c1a00000008",
+   "note": "size 8 as a 4-byte argument: tree-size-2 is read by value",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "read/non-shortest-value-1-byte",
+   "hex": "a3012619018b033a0001018c1808",
+   "note": "size 8 as a 1-byte argument",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "read/vds-1-byte-arg",
+   "hex": "a3012619018b18033a0001018c08",
+   "note": "{1: -7, 395: 3 as a 1-byte argument, -65933: 8}: vds is read by value",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
    "name": "crit/lists-vds",
    "hex": "a40126028119018b19018b033a0001018c08",
    "note": "{1: -7, 2: [395], 395: 3, -65933: 8}: crit lists a label the verifier implements",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "crit/indefinite-array-lists-vds",
+   "hex": "a40126029f19018bff19018b033a0001018c08",
+   "note": "{1: -7, 2: [_ 395], 395: 3, -65933: 8}: crit as an indefinite-length array, its labels read by value (ADR-0075 D3)",
    "expect": {
     "result": "accept",
     "tree_size_2": 8
@@ -7472,6 +7778,15 @@
    "name": "reject/depth-17-mixed",
    "hex": "a401260781a100c181a100c181a100c181a100c181a100c181a1000019018b033a0001018c08",
    "note": "arrays, maps and tags in turn, seventeen deep",
+   "expect": {
+    "result": "reject",
+    "reason": "nesting_too_deep"
+   }
+  },
+  {
+   "name": "reject/depth-17-indefinite-arrays",
+   "hex": "a40126079f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f00ffffffffffffffffffffffffffffffffff19018b033a0001018c08",
+   "note": "seventeen indefinite-length arrays: the integer sits at depth 17",
    "expect": {
     "result": "reject",
     "reason": "nesting_too_deep"
@@ -7520,6 +7835,15 @@
    "expect": {
     "result": "reject",
     "reason": "crit_invalid"
+   }
+  },
+  {
+   "name": "reject/crit-lists-text-label",
+   "hex": "a401260281616119018b033a0001018c08",
+   "note": "{1: -7, 2: [\"a\"], ...}: a text string in crit names a label no Forestrie verifier implements, so it is unsupported without being compared with the header's labels; that \"a\" is absent does not make crit invalid (ADR-0075 D3)",
+   "expect": {
+    "result": "reject",
+    "reason": "crit_unsupported"
    }
   },
   {
@@ -7586,12 +7910,21 @@
    }
   },
   {
-   "name": "reject/text-label-invalid-utf8",
+   "name": "skip/text-label-invalid-utf8",
    "hex": "a4012619018b033a0001018c0861ff00",
-   "note": "{..., tstr(0xff): 0}: a text label must be valid UTF-8",
+   "note": "{..., tstr(0xff): 0}: a text label is compared by its bytes and not checked as UTF-8 (ADR-0075 D2)",
+   "expect": {
+    "result": "accept",
+    "tree_size_2": 8
+   }
+  },
+  {
+   "name": "reject/indefinite-text-label",
+   "hex": "a4012619018b033a0001018c087f6161ff00",
+   "note": "{..., (_ \"a\"): 0}: a text label has a definite length (ADR-0075 D2)",
    "expect": {
     "result": "reject",
-    "reason": "invalid_utf8"
+    "reason": "indefinite_length"
    }
   },
   {
@@ -7640,222 +7973,6 @@
    }
   },
   {
-   "name": "reject/mt7-single-float-1.0",
-   "hex": "a4012607fa3f80000019018b033a0001018c08",
-   "note": "1.0 as a single; a half preserves the value",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/mt7-double-float-1.0",
-   "hex": "a4012607fb3ff000000000000019018b033a0001018c08",
-   "note": "1.0 as a double",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/mt7-double-100000",
-   "hex": "a4012607fb40f86a000000000019018b033a0001018c08",
-   "note": "100000.0 as a double; a single holds it",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/mt7-double-nan",
-   "hex": "a4012607fb7ff800000000000019018b033a0001018c08",
-   "note": "NaN as a double; NaN is allowed only as f9 7e00",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/mt7-half-nan-payload",
-   "hex": "a4012607f97e0119018b033a0001018c08",
-   "note": "NaN with a payload as a half float; NaN is allowed only as f9 7e00",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/mt7-half-nan-negative",
-   "hex": "a4012607f9fe0019018b033a0001018c08",
-   "note": "negative NaN as a half float",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/nested-half-signalling-nan",
-   "hex": "a401260781f97c0119018b033a0001018c08",
-   "note": "{7: [signalling NaN as a half float]}",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/mt7-single-subnormal-half",
-   "hex": "a4012607fa3380000019018b033a0001018c08",
-   "note": "2^-24 as a single; a half holds it as a subnormal",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/mt7-single-inf",
-   "hex": "a4012607fa7f80000019018b033a0001018c08",
-   "note": "Infinity as a single",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/mt7-double-inf",
-   "hex": "a4012607fb7ff000000000000019018b033a0001018c08",
-   "note": "Infinity as a double",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/nested-non-shortest-int",
-   "hex": "a401260781180019018b033a0001018c08",
-   "note": "{7: [0 as a 1-byte argument]}",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/array-count-not-shortest",
-   "hex": "a401260798010019018b033a0001018c08",
-   "note": "{7: [0]} with the array count as a 1-byte argument",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/map-count-not-shortest",
-   "hex": "a4012607b801000019018b033a0001018c08",
-   "note": "{7: {0: 0}} with the map count as a 1-byte argument",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/bstr-length-not-shortest",
-   "hex": "a401260758010119018b033a0001018c08",
-   "note": "{7: h'01'} with the byte-string length as a 1-byte argument",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/tstr-length-not-shortest",
-   "hex": "a401260778016119018b033a0001018c08",
-   "note": "{7: \"a\"} with the text-string length as a 1-byte argument",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/negative-int-not-shortest",
-   "hex": "a4012607380019018b033a0001018c08",
-   "note": "{7: -1} with the negative integer's argument as 1 byte",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/indefinite-bstr",
-   "hex": "a40126075f4101ff19018b033a0001018c08",
-   "note": "{7: (_ h'01')}: an indefinite-length byte string of one chunk",
-   "expect": {
-    "result": "reject",
-    "reason": "indefinite_length"
-   }
-  },
-  {
-   "name": "reject/indefinite-tstr",
-   "hex": "a40126077f6161ff19018b033a0001018c08",
-   "note": "{7: (_ \"a\")}: an indefinite-length text string of one chunk",
-   "expect": {
-    "result": "reject",
-    "reason": "indefinite_length"
-   }
-  },
-  {
-   "name": "reject/nested-single-float-1.0",
-   "hex": "a401260781fa3f80000019018b033a0001018c08",
-   "note": "{7: [1.0 as a single]}",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/tag-head-not-shortest",
-   "hex": "a4012607d8010819018b033a0001018c08",
-   "note": "{7: 1(8)} with the tag number as a 1-byte argument",
-   "expect": {
-    "result": "reject",
-    "reason": "shortest_form"
-   }
-  },
-  {
-   "name": "reject/nested-map-key-order",
-   "hex": "a4012607a20200010019018b033a0001018c08",
-   "note": "{7: {2: 0, 1: 0}}: keys out of bytewise order below the label",
-   "expect": {
-    "result": "reject",
-    "reason": "key_order"
-   }
-  },
-  {
-   "name": "reject/nested-duplicate-key",
-   "hex": "a4012607a20100010019018b033a0001018c08",
-   "note": "{7: {1: 0, 1: 0}}",
-   "expect": {
-    "result": "reject",
-    "reason": "duplicate_key"
-   }
-  },
-  {
-   "name": "reject/nested-invalid-utf8",
-   "hex": "a40126078161ff19018b033a0001018c08",
-   "note": "{7: [tstr(0xff)]}",
-   "expect": {
-    "result": "reject",
-    "reason": "invalid_utf8"
-   }
-  },
-  {
-   "name": "reject/nested-indefinite-array",
-   "hex": "a4012607819fff19018b033a0001018c08",
-   "note": "{7: [[_ ]]}: an indefinite-length array below the label",
-   "expect": {
-    "result": "reject",
-    "reason": "indefinite_length"
-   }
-  },
-  {
    "name": "reject/nested-two-byte-simple-below-32",
    "hex": "a401260781f81f19018b033a0001018c08",
    "note": "{7: [simple(31) in two bytes]}",
@@ -7865,30 +7982,75 @@
    }
   },
   {
-   "name": "reject/invalid-utf8-under-unread-label",
-   "hex": "a401260761ff19018b033a0001018c08",
-   "note": "{7: tstr(0xff)}; text strings must be valid UTF-8",
+   "name": "reject/break-under-unread-label",
+   "hex": "a4012607ff19018b033a0001018c08",
+   "note": "{7: break}: a break code with nothing open",
    "expect": {
     "result": "reject",
-    "reason": "invalid_utf8"
+    "reason": "malformed"
    }
   },
   {
-   "name": "reject/non-shortest-value-4-byte",
-   "hex": "a3012619018b033a0001018c1a00000008",
-   "note": "size 8 as a 4-byte argument",
+   "name": "reject/break-in-definite-array",
+   "hex": "a40126079f81ffff19018b033a0001018c08",
+   "note": "{7: [_ [break]]}: the break sits in a definite-length array, so it closes nothing, though an indefinite-length array is open around it",
    "expect": {
     "result": "reject",
-    "reason": "shortest_form"
+    "reason": "malformed"
    }
   },
   {
-   "name": "reject/non-shortest-value-1-byte",
-   "hex": "a3012619018b033a0001018c1808",
-   "note": "size 8 as a 1-byte argument",
+   "name": "reject/indefinite-map-odd-at-break",
+   "hex": "a4012607bf00ff19018b033a0001018c08",
+   "note": "{7: {_ 0: break}}: an indefinite-length map holding a key and no value at its break",
    "expect": {
     "result": "reject",
-    "reason": "shortest_form"
+    "reason": "malformed"
+   }
+  },
+  {
+   "name": "reject/indefinite-bstr-text-chunk",
+   "hex": "a40126075f6161ff19018b033a0001018c08",
+   "note": "{7: (_ \"a\")} under a byte-string head: a chunk of an indefinite-length string is a definite-length string of the same major type",
+   "expect": {
+    "result": "reject",
+    "reason": "malformed"
+   }
+  },
+  {
+   "name": "reject/indefinite-bstr-indefinite-chunk",
+   "hex": "a40126075f5fffff19018b033a0001018c08",
+   "note": "{7: (_ (_ ))}: a chunk is never itself indefinite-length",
+   "expect": {
+    "result": "reject",
+    "reason": "malformed"
+   }
+  },
+  {
+   "name": "reject/uint-additional-info-31",
+   "hex": "a40126071f19018b033a0001018c08",
+   "note": "{7: 0x1f}: additional information 31 on an unsigned integer",
+   "expect": {
+    "result": "reject",
+    "reason": "malformed"
+   }
+  },
+  {
+   "name": "reject/tag-additional-info-31",
+   "hex": "a4012607df0019018b033a0001018c08",
+   "note": "{7: 0xdf 0x00}: additional information 31 on a tag",
+   "expect": {
+    "result": "reject",
+    "reason": "malformed"
+   }
+  },
+  {
+   "name": "reject/truncated-before-break",
+   "hex": "a4012619018b033a0001018c0861619f00",
+   "note": "{..., \"a\": [_ 0}: the header ends before the break that closes the array",
+   "expect": {
+    "result": "reject",
+    "reason": "truncated"
    }
   },
   {
@@ -8098,8 +8260,8 @@
    "sig_structure_hex": "846a5369676e6174757265314da3012619018b033a0001018c0140582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73",
    "message_digest_hex": "c0223531c62aba878071fdabd7edef39f9f0cf4444a2af6b3be1fe963c9e7ed8",
    "digest_alg": "sha256",
-   "signature_hex": "8aa70a02aeb690edfba8a984c4d0348d1e744ed48938202b6044959cbbcde09443236f871016c0afcdbd4ddedb51320b08d13ccf733593d39694bfb4d4e1cca2",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c01a119018ca1218158278400018081582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73f658408aa70a02aeb690edfba8a984c4d0348d1e744ed48938202b6044959cbbcde09443236f871016c0afcdbd4ddedb51320b08d13ccf733593d39694bfb4d4e1cca2"
+   "signature_hex": "07899e83f160b0e500b483dab6283185078b5ac0d80a1c15c18751a7ed7a9de34b8cb7c254d03d90df4d000fc5f2921a30080ba345af92de437de5c760cc95e7",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c01a119018ca1218158278400018081582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73f6584007899e83f160b0e500b483dab6283185078b5ac0d80a1c15c18751a7ed7a9de34b8cb7c254d03d90df4d000fc5f2921a30080ba345af92de437de5c760cc95e7"
   },
   {
    "name": "ks256/0-to-1",
@@ -8129,8 +8291,8 @@
    "sig_structure_hex": "846a5369676e6174757265314da3012619018b033a0001018c08405840f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "message_digest_hex": "75c3252fddd13f83a142d86f89230e35524ce1bc95ed2c43dc3f6ba70259ec8f",
    "digest_alg": "sha256",
-   "signature_hex": "c562f0974e5f2f5dba37d189fb9923105a4f5d11466a022f24ec83a90d0dceec6551cfc42accc5aeb6d55b3992a438ecf3a8a7535f640186ed79b8097b064ec3",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840c562f0974e5f2f5dba37d189fb9923105a4f5d11466a022f24ec83a90d0dceec6551cfc42accc5aeb6d55b3992a438ecf3a8a7535f640186ed79b8097b064ec3"
+   "signature_hex": "a8f4bced31ac29b0d8cca8d6b054fa4a58125d82092276fa9e4168ae0169783542dd9221ca7a5ff344c777e45284122902c7917daf57807fce4b09338b99b453",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840a8f4bced31ac29b0d8cca8d6b054fa4a58125d82092276fa9e4168ae0169783542dd9221ca7a5ff344c777e45284122902c7917daf57807fce4b09338b99b453"
   },
   {
    "name": "es256/7-to-8-bare-proof",
@@ -8144,8 +8306,8 @@
    "sig_structure_hex": "846a5369676e6174757265314da3012619018b033a0001018c08405840f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "message_digest_hex": "75c3252fddd13f83a142d86f89230e35524ce1bc95ed2c43dc3f6ba70259ec8f",
    "digest_alg": "sha256",
-   "signature_hex": "c562f0974e5f2f5dba37d189fb9923105a4f5d11466a022f24ec83a90d0dceec6551cfc42accc5aeb6d55b3992a438ecf3a8a7535f640186ed79b8097b064ec3",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840c562f0974e5f2f5dba37d189fb9923105a4f5d11466a022f24ec83a90d0dceec6551cfc42accc5aeb6d55b3992a438ecf3a8a7535f640186ed79b8097b064ec3",
+   "signature_hex": "a8f4bced31ac29b0d8cca8d6b054fa4a58125d82092276fa9e4168ae0169783542dd9221ca7a5ff344c777e45284122902c7917daf57807fce4b09338b99b453",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca12158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840a8f4bced31ac29b0d8cca8d6b054fa4a58125d82092276fa9e4168ae0169783542dd9221ca7a5ff344c777e45284122902c7917daf57807fce4b09338b99b453",
    "note": "-2 carries the consistency-proof bstr itself, not an array of one (ADR-0066 D9, kept by ADR-0072 D6.5); accept"
   },
   {
@@ -8176,8 +8338,8 @@
    "sig_structure_hex": "846a5369676e6174757265314da3012619018b033a0001018c07405820f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8",
    "message_digest_hex": "7e4cac49a535fffd28a4b3edfe976d2fa370bcaf46b1c67dcc0a95af75c81493",
    "digest_alg": "sha256",
-   "signature_hex": "6b2a4b1b18820e6f39784da15643abc3e72ab2deae9102614af104b156bf45b2316d66baf4ca0048f94e30db18392a241ab1d74d8719e0f008edbaeda3100b3c",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca12181586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f658406b2a4b1b18820e6f39784da15643abc3e72ab2deae9102614af104b156bf45b2316d66baf4ca0048f94e30db18392a241ab1d74d8719e0f008edbaeda3100b3c"
+   "signature_hex": "9e7a5793d1a33b6729063c04bc8be020b516b950d20ee6ea1aef4b03c5ba93e968f4fe21d0c9a29fdb0b1010299a8265b19148d1ffb59065af0a25ef61ed1cfb",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca12181586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f658409e7a5793d1a33b6729063c04bc8be020b516b950d20ee6ea1aef4b03c5ba93e968f4fe21d0c9a29fdb0b1010299a8265b19148d1ffb59065af0a25ef61ed1cfb"
   },
   {
    "name": "ks256/4-to-7",
@@ -8207,8 +8369,8 @@
    "sig_structure_hex": "846a5369676e6174757265314da3012619018b033a0001018c0f40582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca",
    "message_digest_hex": "97f67645b637f414f19846997f4cac2dde145a238bb7117e0e16494afcc31634",
    "digest_alg": "sha256",
-   "signature_hex": "4c6e2f8a6489a168237eeb13314716939fe4c750fa0bfc9bf9965a3c4483ec3e7aeff30599f5259abaff9a1d97e35dbf49ad17ace204fd11de420604abaa03ae",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c0fa119018ca12181582884070f81815820ce8e259cdc0f50ece61a8e02bded94c42844e198aa9d282ad0d922d40fd012fa80f658404c6e2f8a6489a168237eeb13314716939fe4c750fa0bfc9bf9965a3c4483ec3e7aeff30599f5259abaff9a1d97e35dbf49ad17ace204fd11de420604abaa03ae"
+   "signature_hex": "0f9e00cdb82ce361f1fab7df74043f8882c9ea9e396c335267f62c058e8da8511af968574dbbb0f5eed84173ccec96fdb35a0f2e8e5d26b099f2c9a9a499b0d0",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c0fa119018ca12181582884070f81815820ce8e259cdc0f50ece61a8e02bded94c42844e198aa9d282ad0d922d40fd012fa80f658400f9e00cdb82ce361f1fab7df74043f8882c9ea9e396c335267f62c058e8da8511af968574dbbb0f5eed84173ccec96fdb35a0f2e8e5d26b099f2c9a9a499b0d0"
   },
   {
    "name": "ks256/7-to-15",
@@ -8238,8 +8400,8 @@
    "sig_structure_hex": "846a5369676e6174757265314ea3012619018b033a0001018c18274058606b68871fc6ab8c83439da5def2767b70c42e8f802c862250b31a27c36eec9fc913113375e344c7c7e02fef963a76b0d44ae2eb5be933da5688023ada1a76d51ebe38a95badf471b370da11da0facff7996b8036f816d0ef860b931ce6fef4a8e",
    "message_digest_hex": "56ffbbe5acb02eff9fd34ae091b04b101737ad1f2b8e28eb52c1df5f8856c938",
    "digest_alg": "sha256",
-   "signature_hex": "d95568d8c83e9252655c4dc465581adf1a1b60c9ae6b7fae51466bdd7e62035310a251199de10c352642dcad8f2685ed40e904d12dfe0583cc324ca52d63b3b3",
-   "receipt_cbor_hex": "d2844ea3012619018b033a0001018c1827a119018ca121815901a384181a182784815820597971fb2b0d9179f0cb0b20f6ea4edaa6a4e7097484b3543fdfed11bff851bd82582028c44f50be6ec2bae114858de5de1dc8191c97fb4ce74d03bc02d79d4f81d359582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca835820185d7dfc606530f0657cc9aa8aed135596f4a020187054a666f7efaaef82eea258202a0a08df389701aa2315b6ed955f55fd51be14cd4a300940774c9b354a96304e582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca8458208562737524ed6c6e4408588cacc0ad4e5a96dfe7b89575a87a81de0d45b44e615820504c1256aed95ba93ee076a31fec25ab687f47fbf1ccaf9075e53a9c7f0d25c958202a0a08df389701aa2315b6ed955f55fd51be14cd4a300940774c9b354a96304e582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca82582013113375e344c7c7e02fef963a76b0d44ae2eb5be933da5688023ada1a76d51e5820be38a95badf471b370da11da0facff7996b8036f816d0ef860b931ce6fef4a8ef65840d95568d8c83e9252655c4dc465581adf1a1b60c9ae6b7fae51466bdd7e62035310a251199de10c352642dcad8f2685ed40e904d12dfe0583cc324ca52d63b3b3"
+   "signature_hex": "4f6fcc60093d73b10ed18b4d169d75bc9698ceb51c99f9ee795c0da5b80efee759e6978106f86099dbe8cf93d45a2bb66c4e6fe58a55e4a7e1ef9e5d91d91897",
+   "receipt_cbor_hex": "d2844ea3012619018b033a0001018c1827a119018ca121815901a384181a182784815820597971fb2b0d9179f0cb0b20f6ea4edaa6a4e7097484b3543fdfed11bff851bd82582028c44f50be6ec2bae114858de5de1dc8191c97fb4ce74d03bc02d79d4f81d359582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca835820185d7dfc606530f0657cc9aa8aed135596f4a020187054a666f7efaaef82eea258202a0a08df389701aa2315b6ed955f55fd51be14cd4a300940774c9b354a96304e582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca8458208562737524ed6c6e4408588cacc0ad4e5a96dfe7b89575a87a81de0d45b44e615820504c1256aed95ba93ee076a31fec25ab687f47fbf1ccaf9075e53a9c7f0d25c958202a0a08df389701aa2315b6ed955f55fd51be14cd4a300940774c9b354a96304e582083799e278dd150b766d71db09de4f61df7fe2545c00752532cb9fece73b7d1ca82582013113375e344c7c7e02fef963a76b0d44ae2eb5be933da5688023ada1a76d51e5820be38a95badf471b370da11da0facff7996b8036f816d0ef860b931ce6fef4a8ef658404f6fcc60093d73b10ed18b4d169d75bc9698ceb51c99f9ee795c0da5b80efee759e6978106f86099dbe8cf93d45a2bb66c4e6fe58a55e4a7e1ef9e5d91d91897"
   },
   {
    "name": "ks256/26-to-39",
@@ -8266,8 +8428,8 @@
    "protected_header_hex": "a3012619018b033a0001018c0a",
    "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "aabb5854e68ef9518939ed67515152f4d44b8189a48b1195edb5c7a5462105423bd1b10e2e5807f4930f3b28f2e832a5d28510f0bc38842f1b106a1289413998",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c0aa119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840aabb5854e68ef9518939ed67515152f4d44b8189a48b1195edb5c7a5462105423bd1b10e2e5807f4930f3b28f2e832a5d28510f0bc38842f1b106a1289413998",
+   "signature_hex": "ff3fdaf3949be3772412ef513c1d9e7c11a5a0ce6b284805a7aea02ab3eabc15782fe20629e9ee84b22843c02e24a59b1cd8440c7b0ab43fb42fe000a7032ae9",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c0aa119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840ff3fdaf3949be3772412ef513c1d9e7c11a5a0ce6b284805a7aea02ab3eabc15782fe20629e9ee84b22843c02e24a59b1cd8440c7b0ab43fb42fe000a7032ae9",
    "expect": {
     "result": "reject",
     "reason": "signed_size_mismatch"
@@ -8281,8 +8443,8 @@
    "protected_header_hex": "a3012619018b033a0001018c08",
    "consistency_proof_hex": "582884070a8180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "da352f564f8ca26a19c2252d47a8bb1b299e7f4c963d17c7f5b105a712588e8e34c4c129ec4ba3390ebee81fd10af589854e20ce3cb44614dffb7f0e2043d296",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca12181582884070a8180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840da352f564f8ca26a19c2252d47a8bb1b299e7f4c963d17c7f5b105a712588e8e34c4c129ec4ba3390ebee81fd10af589854e20ce3cb44614dffb7f0e2043d296",
+   "signature_hex": "971eeafff187ec6afabaeafe1daa8432178b5803ad56269fe1808a3cc088f1501a5cc0c242676b94bd54bd23b9e74706b6356a1495bca08a1f74bec9fd2739b5",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca12181582884070a8180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840971eeafff187ec6afabaeafe1daa8432178b5803ad56269fe1808a3cc088f1501a5cc0c242676b94bd54bd23b9e74706b6356a1495bca08a1f74bec9fd2739b5",
    "expect": {
     "result": "reject",
     "reason": "signed_size_mismatch"
@@ -8296,8 +8458,8 @@
    "protected_header_hex": "a2012619018b03",
    "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "7e725d3c2cbd6b95a084a69fb6f16975af351bba0b893278ec4205b788f2e9283abf199cfeaf5bc0ecae28340255cbda44094a68e94ff47645b001de67479ae8",
-   "receipt_cbor_hex": "d28447a2012619018b03a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f658407e725d3c2cbd6b95a084a69fb6f16975af351bba0b893278ec4205b788f2e9283abf199cfeaf5bc0ecae28340255cbda44094a68e94ff47645b001de67479ae8",
+   "signature_hex": "acaf85af8ae59e6d04ac30081dde25681d1d5290bbd60a70565221f92ba34da777fe89e2456f09128d28f22f50c072186a12195799d3b99c81ef38fdae3a277b",
+   "receipt_cbor_hex": "d28447a2012619018b03a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840acaf85af8ae59e6d04ac30081dde25681d1d5290bbd60a70565221f92ba34da777fe89e2456f09128d28f22f50c072186a12195799d3b99c81ef38fdae3a277b",
    "expect": {
     "result": "reject",
     "reason": "signed_size_missing"
@@ -8311,8 +8473,8 @@
    "protected_header_hex": "a3012619018b023a0001018c08",
    "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "0177996ad70fd39ceab65f40d29b0af8d8b07e5212a93c6e4bbdcd0285c44788533f93b527fee2abfb434e2099d3803d871ee92070eb95fcc93de59d33051d13",
-   "receipt_cbor_hex": "d2844da3012619018b023a0001018c08a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f658400177996ad70fd39ceab65f40d29b0af8d8b07e5212a93c6e4bbdcd0285c44788533f93b527fee2abfb434e2099d3803d871ee92070eb95fcc93de59d33051d13",
+   "signature_hex": "e7dbbf0ea51669d8c975576a206d977e0103e052da06a2d70918b789e2218e0e30ab05bdf8bb5ebe46c5db325828b906ebc4c2bf3f2c45a6254fe78389bf5516",
+   "receipt_cbor_hex": "d2844da3012619018b023a0001018c08a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840e7dbbf0ea51669d8c975576a206d977e0103e052da06a2d70918b789e2218e0e30ab05bdf8bb5ebe46c5db325828b906ebc4c2bf3f2c45a6254fe78389bf5516",
    "expect": {
     "result": "reject",
     "reason": "vds_mismatch"
@@ -8326,8 +8488,8 @@
    "protected_header_hex": "a3012619018b023a0001018c01",
    "consistency_proof_hex": "58278400018081582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73",
    "detached_payload_hex": "83b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73",
-   "signature_hex": "012686665bf697e6468230415f03960dcc38468f0666a508bc5ff76e1c767f530921415acfd363f7a87fdbe6d72641744687bca61ea8a2650319cf573d982bdf",
-   "receipt_cbor_hex": "d2844da3012619018b023a0001018c01a119018ca1218158278400018081582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73f65840012686665bf697e6468230415f03960dcc38468f0666a508bc5ff76e1c767f530921415acfd363f7a87fdbe6d72641744687bca61ea8a2650319cf573d982bdf",
+   "signature_hex": "f2dc9abecd4e9944dbb26371a4d128a37e01a865c1a6e38b3293ea30ebb5f4611dc446192fe873fa31c268faa80f16e98ee607f637920b5acee5c5a98fa28d7e",
+   "receipt_cbor_hex": "d2844da3012619018b023a0001018c01a119018ca1218158278400018081582083b192c76313c652035b0fe7fbbeb3572016119da7a18a141296655877597c73f65840f2dc9abecd4e9944dbb26371a4d128a37e01a865c1a6e38b3293ea30ebb5f4611dc446192fe873fa31c268faa80f16e98ee607f637920b5acee5c5a98fa28d7e",
    "expect": {
     "result": "reject",
     "reason": "vds_unsupported"
@@ -8341,8 +8503,8 @@
    "protected_header_hex": "a201263a0001018c08",
    "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "de36186677456ca55edfcffbdff0f9ec446e69fad4d993e69b4d27716b2d21cb69b79ea4fd089c052f60710c32e799fc18b7a8c75121903291d4566c502e9873",
-   "receipt_cbor_hex": "d28449a201263a0001018c08a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840de36186677456ca55edfcffbdff0f9ec446e69fad4d993e69b4d27716b2d21cb69b79ea4fd089c052f60710c32e799fc18b7a8c75121903291d4566c502e9873",
+   "signature_hex": "4fd442717722572e2fe6cc3dcdcf6b29f60b76b57822327e389136466736da6f718db3167255251de6d3259b0dfa6666fafc4cf90407f93b6d8b686bec22efa1",
+   "receipt_cbor_hex": "d28449a201263a0001018c08a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f658404fd442717722572e2fe6cc3dcdcf6b29f60b76b57822327e389136466736da6f718db3167255251de6d3259b0dfa6666fafc4cf90407f93b6d8b686bec22efa1",
    "expect": {
     "result": "reject",
     "reason": "vds_unsupported"
@@ -8356,8 +8518,8 @@
    "protected_header_hex": "a3012619018b033a0001018c08",
    "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "e3f826fc1ddc6c993559823030e0e42f713266f5e55ef874dc50e315381361e2724f2b24f18f8a07ecd7aafd64b083ccd8e4973790704d4402a13002909c7921",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840e3f826fc1ddc6c993559823030e0e42f713266f5e55ef874dc50e315381361e2724f2b24f18f8a07ecd7aafd64b083ccd8e4973790704d4402a13002909c7921",
+   "signature_hex": "d1cd74172f0e9f6a37127874c636333c9a3f3595e7b9b606e3e3b1008154d295049d9e5db7cf359c61aefc9a187bca45f7b24e5a2adb223d745bcdf203aab402",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840d1cd74172f0e9f6a37127874c636333c9a3f3595e7b9b606e3e3b1008154d295049d9e5db7cf359c61aefc9a187bca45f7b24e5a2adb223d745bcdf203aab402",
    "expect": {
     "result": "reject",
     "reason": "signature_invalid"
@@ -8371,8 +8533,8 @@
    "protected_header_hex": "a3012619018b033a0001018c08",
    "consistency_proof_hex": "58288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24",
-   "signature_hex": "b73380e798c7a98908bea8165f1c73dcc32771c30164f5dd1af24865ee66aabafc498ced9f56f486e3b9c0c6ff011e0894741f67d88b0d76960c9250b8c7915d",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840b73380e798c7a98908bea8165f1c73dcc32771c30164f5dd1af24865ee66aabafc498ced9f56f486e3b9c0c6ff011e0894741f67d88b0d76960c9250b8c7915d",
+   "signature_hex": "cc43f4e0d515e482a6fb173936b12469d0a36b6fe7712ff21ed2111007ddfb6bae5fe02951c31aea72e0654ae342b23607977f361507c9a7fa8ca8858e961f36",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c08a119018ca1218158288407088180815820c715f5ef0a7ea219905f476cb250be059cf528489f97e45739a6b36611755c24f65840cc43f4e0d515e482a6fb173936b12469d0a36b6fe7712ff21ed2111007ddfb6bae5fe02951c31aea72e0654ae342b23607977f361507c9a7fa8ca8858e961f36",
    "expect": {
     "result": "reject",
     "reason": "signature_malleable"
@@ -8393,8 +8555,8 @@
     "586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180"
    ],
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8",
-   "signature_hex": "cdcf2e98ac1a417dce131e43a1a67f876a43c1dc83b3a05b6222d810ddb3f2946da2cdb3fcbf2b2144aa2cb360ea173afc9c6b52a7e1e182fb45ca7dc7cd7558",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288403048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f65840cdcf2e98ac1a417dce131e43a1a67f876a43c1dc83b3a05b6222d810ddb3f2946da2cdb3fcbf2b2144aa2cb360ea173afc9c6b52a7e1e182fb45ca7dc7cd7558",
+   "signature_hex": "6caf4aadd6ff11e56c9749c436af13904b3dbae283d675b0a3cad0e6d8379a3622b504d058930fc6cc3c8c65712627dbb090e92f5ef50deea4074fc721e84def",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288403048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f658406caf4aadd6ff11e56c9749c436af13904b3dbae283d675b0a3cad0e6d8379a3622b504d058930fc6cc3c8c65712627dbb090e92f5ef50deea4074fc721e84def",
    "expect": {
     "result": "accept",
     "tree_size_2": 7
@@ -8430,8 +8592,8 @@
     "586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180"
    ],
    "detached_payload_hex": "f4a7408c95d66ca7285976c7dd78b05ef8ea68f5d869597dbadac87d9a5a6ec8",
-   "signature_hex": "cdcf2e98ac1a417dce131e43a1a67f876a43c1dc83b3a05b6222d810ddb3f2946da2cdb3fcbf2b2144aa2cb360ea173afc9c6b52a7e1e182fb45ca7dc7cd7558",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288402048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f65840cdcf2e98ac1a417dce131e43a1a67f876a43c1dc83b3a05b6222d810ddb3f2946da2cdb3fcbf2b2144aa2cb360ea173afc9c6b52a7e1e182fb45ca7dc7cd7558",
+   "signature_hex": "6caf4aadd6ff11e56c9749c436af13904b3dbae283d675b0a3cad0e6d8379a3622b504d058930fc6cc3c8c65712627dbb090e92f5ef50deea4074fc721e84def",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c07a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288402048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f658406caf4aadd6ff11e56c9749c436af13904b3dbae283d675b0a3cad0e6d8379a3622b504d058930fc6cc3c8c65712627dbb090e92f5ef50deea4074fc721e84def",
    "expect": {
     "result": "reject",
     "reason": "chain_not_contiguous"
@@ -8464,8 +8626,8 @@
     "586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180"
    ],
    "detached_payload_hex": "adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab125481841869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6",
-   "signature_hex": "fd1e1abdecc1aee2db0800be9e90e440371a1aeacf0c4646edda3c857565ca054df5692f8b3d0384eea8f10d4ee02d5a4981cb8128599a3f40a34f194222913c",
-   "receipt_cbor_hex": "d2844da3012619018b033a0001018c04a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288403048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f65840fd1e1abdecc1aee2db0800be9e90e440371a1aeacf0c4646edda3c857565ca054df5692f8b3d0384eea8f10d4ee02d5a4981cb8128599a3f40a34f194222913c",
+   "signature_hex": "a3ed6e1caada4d0c5efd642af3c55e1684ed1c75e4c325f141b8c8b0fad077c764029c348bf2972705afdfa3ca8d7d0b5f13b396026b7e69ef60de59ef55aef5",
+   "receipt_cbor_hex": "d2844da3012619018b033a0001018c04a119018ca12183582884010381815820ad47de77a79f61f627a22fcffce27fba36dfe7aa60dce457ccb224335dafc5858058288403048180815820869cc8ed8c2b77069f041551e7b1f487f198159941eaf506310d39ec1dbfebd6586d840407828158208db0c827b8a1bc73445e3c42cdd055ff389047504a47454058d05d7590e0f22c825820190ba98b617666a148b439e636cd4557b251ed2f343bfb02e3605062841834925820adecea497c139297549beb21a6dde4d1e75475e2c44fe4d3b19e7ab12548184180f65840a3ed6e1caada4d0c5efd642af3c55e1684ed1c75e4c325f141b8c8b0fad077c764029c348bf2972705afdfa3ca8d7d0b5f13b396026b7e69ef60de59ef55aef5",
    "expect": {
     "result": "reject",
     "reason": "signed_size_mismatch"

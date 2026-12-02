@@ -597,7 +597,7 @@ KAT-39 copies, at each repository's `main`:
 | forestrie-cli | none | – | – |
 
 Each library moves its copy to the -01 file, whose SHA-256 is
-`15349461481d2318e8a8c2f8200cdeca99a0fcac14da3a66af9a36b636bda31e` (its
+`f9f3db7549e1b5834ba8601f62620c6ef4da6d4b19b3c3e26e318d9169285069` (its
 `SHA256SUMS` entry), together with the -01 sets it adopts.
 
 ## Running the checks

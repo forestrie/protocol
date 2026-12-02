@@ -11,7 +11,8 @@ fixtures, and fails unless every mutation is caught. Without it:
 - mmr-profile-01-known-answers.json: the working group's known answers,
   recomputed with the draft's own algorithms, written here from its text.
 - checkpoint-receipt-kat39.json: the tree is the known answers' MMR(39), and
-  every protected-header row has the verdict ADR-0072 D6 and D7 give it.
+  every protected-header row has the verdict ADR-0072 D6, as ADR-0075 amends
+  it, and D7 give it.
 - mmr-profile-01.json: leaf values, ts-leaf-data, entry-digests and the
   strict envelope, a log and its checkpoint with peak receipts, receipts of
   inclusion and their refusals, the 62 bound, inclusion paths against
@@ -2094,7 +2095,7 @@ def refuse_interior_ts_leaf_data(index: int, ts_leaf_data) -> None:
         raise Refused("receipt_malformed", "ts-leaf-data on an interior-node proof (D10.1)")
 
 
-# --- D6: core deterministic CBOR, as a receipt's protected header must be ----------------------
+# --- D6: core deterministic CBOR, as the proof structures and a header's map and labels must be --
 
 def _d6_head(data: bytes, off: int):
     """(major, additional information, argument, offset after the head) for a definite head in shortest form."""
@@ -2137,8 +2138,10 @@ def _d6_float(width: int, bits: int) -> float:
 
 
 def d6_item(data: bytes, off: int, depth: int):
-    """One item `depth` below a label's value, checked against D6.3: (value, offset after it).
-    A map comes back as a D6Map of its (key, value) pairs, an array as a list."""
+    """One core deterministic item, `depth` below the item a caller starts from: (value, offset after
+    it). It reads the structures Forestrie emits and requires deterministic, the receipt envelope, the
+    `vdp` map and the proofs (ADR-0066 D9, ADR-0072 D10), never a protected header's values (ADR-0075
+    D1). A map comes back as a D6Map of its (key, value) pairs, an array as a list."""
     if depth > NESTING_LIMIT:
         raise Refused("nesting_too_deep", f"an item at depth {depth}")
     major, aux, n, off = _d6_head(data, off)
@@ -2155,7 +2158,7 @@ def d6_item(data: bytes, off: int, depth: int):
         try:
             return raw.decode("utf-8"), off
         except UnicodeDecodeError:
-            raise Refused("invalid_utf8") from None
+            raise Refused("malformed", "text that is not valid UTF-8") from None
     if major == 4:
         items = []
         for _ in range(n):
@@ -2192,40 +2195,182 @@ def _d6_order(prev, key: bytes):
             raise Refused("key_order", f"{key.hex()} after {prev.hex()}")
 
 
-def is_label(k) -> bool:
-    return isinstance(k, str) or (isinstance(k, int) and not isinstance(k, (bool, Simple)))
+# --- ADR-0075: a receipt's protected header, the values of its labels stepped over ---------------
+
+class Text(bytes):
+    """A text string read from a receipt's protected header: its bytes, never decoded or checked as
+    UTF-8 (ADR-0075 D2, D3). A text label is compared by these bytes, and none equals an integer."""
+
+
+STEPPED_OVER = object()  # what the header holds for a label whose value the verifier does not read
+READ_LABELS = (LABEL_ALG, LABEL_CRIT, LABEL_VDS, LABEL_TREE_SIZE_2)
+
+
+def _wf_head(data: bytes, off: int):
+    """(major, additional information, argument, offset after the head) for any well-formed head
+    (RFC 8949 section 3): an argument of any width, as written, and None for an indefinite length or
+    a break. Reserved additional information (28 to 30), and 31 on an integer, a negative integer or
+    a tag, are malformed."""
+    if off >= len(data):
+        raise Refused("truncated")
+    major, aux = data[off] >> 5, data[off] & 0x1F
+    off += 1
+    if aux < 24:
+        return major, aux, aux, off
+    if aux in (24, 25, 26, 27):
+        width = 1 << (aux - 24)
+        if off + width > len(data):
+            raise Refused("truncated")
+        return major, aux, int.from_bytes(data[off:off + width], "big"), off + width
+    if aux == 31 and major in (2, 3, 4, 5, 7):
+        return major, aux, None, off
+    raise Refused("malformed", f"additional information {aux} on major type {major}")
+
+
+def _at_break(data: bytes, off: int) -> bool:
+    """Whether a break code comes next. A header that ends first is truncated."""
+    if off >= len(data):
+        raise Refused("truncated", "the header ends before a break")
+    return data[off] == 0xFF
+
+
+def _string_end(data: bytes, off: int, n: int) -> int:
+    if off + n > len(data):
+        raise Refused("truncated")
+    return off + n
+
+
+def step_over(data: bytes, off: int, depth: int = 0) -> int:
+    """ADR-0075 D1: step over one item `depth` below a label's value (the value is depth 0). It checks
+    only that the item is well formed (RFC 8949 section 3 and Appendix F) and nests at most
+    NESTING_LIMIT deep, and returns the offset after it. Lengths may be indefinite and heads longer
+    than they need. A float's form, a nested map's keys (D5) and the UTF-8 of text are not looked at.
+    An indefinite-length array or map counts as its definite form does, and the chunks of an
+    indefinite-length string are part of it, adding no depth. A break closes only the innermost item,
+    and only when that item is indefinite."""
+    if depth > NESTING_LIMIT:
+        raise Refused("nesting_too_deep", f"an item at depth {depth}")
+    major, aux, n, off = _wf_head(data, off)
+    if major == 7 and n is None:
+        raise Refused("malformed", "a break code that closes no indefinite-length item")
+    if major in (2, 3):
+        if n is not None:
+            return _string_end(data, off, n)
+        while not _at_break(data, off):
+            chunk_major, _, chunk_n, off = _wf_head(data, off)
+            if chunk_major != major or chunk_n is None:
+                raise Refused("malformed", "a chunk that is not a definite-length string of its string's major type")
+            off = _string_end(data, off, chunk_n)
+        return off + 1
+    if major in (4, 5):
+        if n is not None:
+            for _ in range(n * (2 if major == 5 else 1)):
+                off = step_over(data, off, depth + 1)
+            return off
+        items = 0
+        while not _at_break(data, off):
+            off = step_over(data, off, depth + 1)
+            items += 1
+        if major == 5 and items % 2:
+            raise Refused("malformed", "an indefinite-length map with a key and no value at its break")
+        return off + 1
+    if major == 6:
+        return step_over(data, off, depth + 1)
+    if major == 7 and aux == 24 and n < 32:
+        raise Refused("malformed", "a two-byte simple value below 32")
+    return off
+
+
+def read_value(data: bytes, off: int):
+    """ADR-0075 D3: a value the verifier reads, read by value whatever its encoding, once step_over
+    has found it well formed: (value, offset after it). An integer comes back as an int, a byte
+    string as bytes, a text string as Text, an array as a list, a map as a D6Map, a tag as Tagged, a
+    float as a float and any other simple value as a Simple. The type rules of the label decide the
+    rest."""
+    major, aux, n, off = _wf_head(data, off)
+    if major == 0:
+        return n, off
+    if major == 1:
+        return -1 - n, off
+    if major in (2, 3):
+        if n is None:
+            chunks = []
+            while data[off] != 0xFF:
+                _, _, chunk_n, off = _wf_head(data, off)
+                chunks.append(data[off:off + chunk_n])
+                off += chunk_n
+            raw, off = b"".join(chunks), off + 1
+        else:
+            raw, off = data[off:off + n], off + n
+        return (bytes(raw) if major == 2 else Text(raw)), off
+    if major in (4, 5):
+        items = []
+        while data[off] != 0xFF if n is None else len(items) < n * (2 if major == 5 else 1):
+            item, off = read_value(data, off)
+            items.append(item)
+        if n is None:
+            off += 1
+        return (items if major == 4 else D6Map(zip(items[::2], items[1::2]))), off
+    if major == 6:
+        content, off = read_value(data, off)
+        return Tagged((n, content)), off
+    if aux <= 24:
+        return Simple(n), off
+    return struct.unpack({25: ">e", 26: ">f", 27: ">d"}[aux], n.to_bytes(1 << (aux - 24), "big"))[0], off
+
+
+def _label(data: bytes, off: int):
+    """ADR-0075 D2: one label, its head in shortest form. An integer within int64, or a text string of
+    definite length, held as its bytes (indefinite_length otherwise). (label, offset after it)."""
+    major, _, n, end = _d6_head(data, off)
+    if major in (0, 1):
+        label = n if major == 0 else -1 - n
+        if not INT64_MIN <= label <= INT64_MAX:
+            raise Refused("key_beyond_int64", str(label))
+        return label, end
+    if major == 3:
+        return Text(data[end:_string_end(data, end, n)]), end + n
+    raise Refused("label_type", f"label {data[off:end].hex()}")
 
 
 def d6_protected_header(data: bytes) -> dict:
-    """D6.2: a deterministic map occupying the whole protected byte string, its labels integers
-    within int64 or text strings, in strictly increasing bytewise order; values checked by D6.3."""
+    """A receipt's protected header, under ADR-0072 D6 as ADR-0075 amends it. The map head is definite
+    and in shortest form, and the map fills the protected byte string. The labels strictly increase in
+    bytewise order, so none repeats (D2). Each value is stepped over (D1). The value of a label in
+    READ_LABELS is then read by value (D3); any other label holds STEPPED_OVER."""
     major, _, n, off = _d6_head(data, 0)
     if major != 5:
         raise Refused("malformed", "the protected header is not a map")
     labels, prev = {}, None
     for _ in range(n):
         start = off
-        k, off = d6_item(data, off, 0)
-        if not is_label(k):
-            raise Refused("label_type", f"label {data[start:off].hex()}")
-        if isinstance(k, int) and not INT64_MIN <= k <= INT64_MAX:
-            raise Refused("key_beyond_int64", str(k))
+        label, off = _label(data, off)
         _d6_order(prev, data[start:off])
         prev = data[start:off]
-        labels[k], off = d6_item(data, off, 0)
+        value_at, off = off, step_over(data, off)
+        labels[label] = read_value(data, value_at)[0] if label in READ_LABELS else STEPPED_OVER
     if off != len(data):
         raise Refused("trailing_bytes")
     return labels
 
 
+def is_int_label(x) -> bool:
+    return isinstance(x, int) and not isinstance(x, (bool, Simple))
+
+
 def check_crit(header: dict, implemented) -> None:
-    """D6.4: crit, when present, is a non-empty array of labels present in the header, all implemented."""
+    """D6.4, as ADR-0075 D3 reads it. crit, when present, is a non-empty array, of definite or
+    indefinite length, each of whose integer labels is present in the header (crit_invalid
+    otherwise). Only then is support checked: every label it lists is implemented (crit_unsupported
+    otherwise). A text string names a label no Forestrie verifier implements, so it is unsupported,
+    and it is never compared with the header's labels."""
     if LABEL_CRIT not in header:
         return
     crit = header[LABEL_CRIT]
-    if not (isinstance(crit, list) and crit and all(is_label(x) and x in header for x in crit)):
+    if not (isinstance(crit, list) and crit
+            and all(isinstance(x, Text) or (is_int_label(x) and x in header) for x in crit)):
         raise Refused("crit_invalid")
-    if any(x not in implemented for x in crit):
+    if any(isinstance(x, Text) or x not in implemented for x in crit):
         raise Refused("crit_unsupported")
 
 
@@ -2241,8 +2386,8 @@ def check_vds(header: dict, trusted) -> None:
 
 def consistency_header_verdict(data: bytes, trusted=VDS_MMR_SHA256) -> dict:
     """What a verifier of receipts of consistency, holding the trusted vds 3 (None when it works from
-    the empty tree and holds none), makes of a protected header: decode (D6), vds (D7), crit (D6.4)
-    with labels 1, 395 and -65933 implemented, then read tree-size-2."""
+    the empty tree and holds none), makes of a protected header: decode (D6 as ADR-0075 amends it),
+    vds (D7), crit (D6.4) with labels 1, 395 and -65933 implemented, then read tree-size-2."""
     try:
         header = d6_protected_header(data)
         check_vds(header, trusted)
@@ -2443,8 +2588,8 @@ def _pairs_dict(pairs) -> dict:
 
 
 def receipt_parts(data: bytes) -> dict:
-    """A receipt: a tag-18 COSE_Sign1 whose protected header is D6 deterministic. Its other
-    elements are read with the same strict decoder, as every receipt here is written."""
+    """A receipt: a tag-18 COSE_Sign1 whose protected header is read under D6 as ADR-0075 amends it.
+    Its other elements are read with the strict decoder, d6_item, as every receipt here is written."""
     try:
         major, _, n, off = _d6_head(data, 0)
         if major != 6 or n != 18:
@@ -2695,8 +2840,9 @@ def check_known_answers() -> int:
 
 def check_kat39() -> int:
     """KAT-39 is the working group's tree (its nodes are the known answers' MMR(39)), every
-    protected-header row carries the verdict D6 and D7 give it, and every signed receipt's protected
-    header is accepted, except a receipt negative whose expected reason is the header's own."""
+    protected-header row carries the verdict D6 (as ADR-0075 amends it) and D7 give it, and every
+    signed receipt's protected header is accepted, except a receipt negative whose expected reason
+    is the header's own."""
     name = "checkpoint-receipt-kat39.json"
     kat, ka, bad = load(name), load("mmr-profile-01-known-answers.json"), 0
     tree = kat["tree"]
@@ -2877,6 +3023,14 @@ def _set(item, **fields):
     item.update(fields)
 
 
+ACCEPT_SIZE_8 = {"result": "accept", "tree_size_2": 8}
+
+
+def _header_verdict(name: str, expect: dict):
+    """Give a KAT-39 protected_headers row the verdict a verifier without one of ADR-0075's checks gives."""
+    return lambda v: _set(_named(v["protected_headers"], name), expect=expect)
+
+
 def _interior_peak_with_ts_leaf_data(v):
     """Give the receipt of interior peak 6 a ts-leaf-data (a leaf's idtimestamp record) in its proof,
     in the peak receipts and in the checkpoint that carries them. The signature is over the peak, so
@@ -2938,6 +3092,28 @@ SELF_TEST_MUTATIONS = [
     ("checkpoint-receipt-kat39.json", "a vds negative whose header lost its defect",
      lambda v: _set(_named(v["receipt_negatives"], "reject/vds-2"),
                     protected_header_hex=v["receipts"][0]["protected_header_hex"])),
+    ("checkpoint-receipt-kat39.json", "a break code with nothing open accepted",
+     _header_verdict("reject/break-under-unread-label", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a break inside a definite-length array accepted",
+     _header_verdict("reject/break-in-definite-array", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "an indefinite-length map with a key and no value at its break accepted",
+     _header_verdict("reject/indefinite-map-odd-at-break", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a text chunk in an indefinite-length byte string accepted",
+     _header_verdict("reject/indefinite-bstr-text-chunk", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "an indefinite-length chunk accepted",
+     _header_verdict("reject/indefinite-bstr-indefinite-chunk", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "additional information 31 on an integer accepted",
+     _header_verdict("reject/uint-additional-info-31", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "additional information 31 on a tag accepted",
+     _header_verdict("reject/tag-additional-info-31", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a header that ends before a break accepted",
+     _header_verdict("reject/truncated-before-break", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "seventeen indefinite-length arrays accepted",
+     _header_verdict("reject/depth-17-indefinite-arrays", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "an indefinite-length text label accepted",
+     _header_verdict("reject/indefinite-text-label", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a text string in crit compared with the header's labels",
+     _header_verdict("reject/crit-lists-text-label", {"result": "reject", "reason": "crit_invalid"})),
     ("erc7710-statements.json", "a delegation signature byte",
      lambda v: _set(_named(v["delegations"], "D_AB"), signature_hex=_flip(_named(v["delegations"], "D_AB")["signature_hex"], 10))),
     ("erc7710-statements.json", "a caveat's terms",

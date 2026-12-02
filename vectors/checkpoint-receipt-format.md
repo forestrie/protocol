@@ -136,8 +136,11 @@ superseded the length-first exception of
   (`skip/text-label-invalid-utf8`).
 - **The map and its labels stay strict.** The header's own map head is
   definite and shortest (`reject/indefinite-map`,
-  `reject/header-map-count-not-shortest`), and so is every label
-  (`reject/non-shortest-key`).
+  `reject/header-map-count-not-shortest`), and so is every label, an
+  integer (`reject/non-shortest-key`) or a text string's length
+  (`reject/text-label-length-not-shortest`). Without that, one text
+  label could appear twice, as `6161` and `780161`, its encodings in
+  increasing bytewise order.
 - **An unread label's value is stepped over.** The `skip/*` rows hold
   integers, strings, every simple value, floats, arrays, maps and tags,
   including a bignum whose content is stepped over as a byte string.

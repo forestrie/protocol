@@ -17,7 +17,7 @@ receipts go on verifying ([Golden grant receipt](#golden-grant-receipt)).
 | Cross-language fixtures | `fixtures/leaf_vectors.json`, `fixtures/grant_vectors.json`, `fixtures/grant_vectors_negative.json` | the -01 grant leaf and the grant wire format |
 | Draft -01 known answers | `fixtures/mmr-profile-01-known-answers.json` | the working group's MMR(39), inclusion and consistency proofs, and the sizes the fold cannot tell apart, computed with -01 leaves |
 | MMR profile -01 | `fixtures/mmr-profile-01.json` | leaf values, ts-leaf-data, entry-digests and the strict statement envelope, peak receipts, receipts of inclusion and their refusals, the 62 bound, and receipts at 394 |
-| Checkpoint receipt KAT-39 | `fixtures/checkpoint-receipt-kat39.json`, described in [checkpoint-receipt-format.md](checkpoint-receipt-format.md) | the working group's tree, the consistency fold, the rejected proof shapes, the protected-header classes of ADR-0072 D6 and D7 (110 rows), and signed receipts of consistency under both algorithms (11 receipts, 8 refused receipts, 3 chains) |
+| Checkpoint receipt KAT-39 | `fixtures/checkpoint-receipt-kat39.json`, described in [checkpoint-receipt-format.md](checkpoint-receipt-format.md) | the working group's tree, the consistency fold, the rejected proof shapes, the protected-header classes of ADR-0072 D6, as [ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md) amends it, and D7 (128 rows), and signed receipts of consistency under both algorithms (11 receipts, 8 refused receipts, 3 chains) |
 | Golden grant receipt | `golden/grant-genesis.cbor`, `golden/grant-receipt.cbor`, `golden/manifest.json` | a complete offline verification from a forest genesis document to a sealed grant |
 | Burial bundle | `golden/burial/sth-000{0,1,2,3}.cbor`, `golden/burial/burial-receipt.cbor`, `golden/burial/manifest.json` | a retained checkpoint chain and a receipt whose peak the log has since buried |
 | Delegate-key voucher | `fixtures/delegate-key-voucher.json` | the registrar voucher's claims map, including claim 4 (`notAfter`), and its expiry rule |
@@ -180,10 +180,11 @@ but decides nothing.
 | `reject/statement-minted-two-receipts` | an artifact a Forestrie registration service minted (`minted: true`), with the Forestrie receipt and another service's: exactly one verifies, which a third-party statement would accept, but a minted artifact carries exactly one receipt |
 | `reject/grant-two-receipts` | a Forestrie-Grant with a second receipt beside its own |
 
-Protected-header conformance (D6 and D7: bytewise order, text-string
-labels, the deep skip at nesting depth 16 and 17, `crit` and `vds`) is
-pinned once, by KAT-39's `protected_headers` rows. Receipts of inclusion
-apply the same rules.
+Protected-header conformance (D6, as ADR-0075 amends it, and D7: a strict
+map and labels in bytewise order, text-string labels, the step over an
+unread label's value, indefinite lengths included, at nesting depth 16 and
+17, values read by value, `crit` and `vds`) is pinned once, by KAT-39's
+`protected_headers` rows. Receipts of inclusion apply the same rules.
 
 ## Golden grant receipt
 

@@ -121,43 +121,66 @@ the base. Every verifier of a consistency proof, on-chain or off, MUST:
 The reference fold is univocity's `consistentRootsForSizes`; the Go and
 TypeScript verifiers port it line for line against one set of vectors.
 
-The protected header of every receipt, of inclusion or consistency, is core
-deterministic CBOR as -01 requires (RFC 8949 §4.2.1): shortest-form
-arguments, definite lengths, map keys in bytewise lexicographic order of
-their encodings, no duplicate keys, and the map occupying the whole protected
-byte string. A label is an integer or a text string (`label_type` when it is
-neither), and an integer label outside int64 is rejected. The sealer emits
-`{1: alg, 395: 3, -65933: tree-size-2}`, and univocity rejects anything
-else it cannot read as such a header.
+Forestrie writes the protected header of every receipt, of inclusion or
+consistency, in core deterministic CBOR (RFC 8949 §4.2.1). A verifier holds
+the map and its labels to that rule
+([ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md) D2):
 
-**Unread labels are skipped whatever their value.** A verifier skips a label
-it does not read, but checks the value at every depth against the same
-rules as the rest of the header:
+- the map head has a definite length and an argument of the minimum length,
+  and the map occupies the whole protected byte string;
+- each label is in shortest form, and is an integer or a text string
+  (`label_type` when it is neither). An integer label outside int64 is
+  rejected, and a text label has a definite length;
+- the labels strictly increase in bytewise lexicographic order of their
+  encodings, so none repeats. A text label is compared by its bytes and is
+  not checked as UTF-8. It cannot match a label a verifier reads.
 
-- shortest-form heads and definite lengths;
-- map keys strictly increasing in bytewise order, so no duplicates;
-- text strings that are valid UTF-8;
-- floats in the shortest form that preserves the value, and NaN only as
-  `f9 7e00`;
-- any tag number in shortest form, with its content checked as an item (a
-  tag is not interpreted: the content of a bignum tag is checked as a byte
-  string only);
-- any well-formed simple value, `undefined` included.
+The sealer emits `{1: alg, 395: 3, -65933: tree-size-2}`, and univocity
+rejects anything else it cannot read as such a header.
 
-Nesting depth counts items, and the label's value is at depth 0. The deepest
-item accepted sits at depth 16, so an empty array at depth 16 is accepted
-(it holds nothing deeper), and any item at depth 17 is refused with
-`nesting_too_deep`, by every verifier alike.
+**The value of an unread label is stepped over.** A verifier steps over the
+value of a label it does not read, whatever its type (ADR-0075 D1). It
+checks only two things:
+
+- **Well-formed.** The value is well-formed CBOR (RFC 8949 §3 and
+  Appendix F), else `malformed`. That rules out reserved additional
+  information (28 to 30), additional information 31 on an integer or a tag,
+  a break code that does not close an open indefinite-length string, array
+  or map, an indefinite-length map with an odd number of items at its break,
+  a chunk of an indefinite-length string that is not a definite-length
+  string of the same major type, and a two-byte simple value below 32. An
+  item or a missing break that runs past the end of the header is
+  `truncated`.
+- **Bounded depth.** Nesting depth counts items, and the label's value is at
+  depth 0. An indefinite-length array or map counts as its definite form
+  does, and the chunks of an indefinite-length string are part of it,
+  adding no depth. The deepest item accepted sits at depth 16, so an empty
+  array at depth 16 is accepted (it holds nothing deeper), and any item at
+  depth 17 is refused with `nesting_too_deep`, by every verifier alike.
+
+It does not check whether lengths are definite, that heads are in shortest
+form, the form of a float or of a NaN, the order of a nested map's keys or
+whether one repeats, or that text is valid UTF-8. A tag is not interpreted,
+and its content is stepped over as an item, as anything else is.
+
+**A value the verifier reads is read by value**, whatever its encoding
+(ADR-0075 D3). The type rules for `alg`, `vds`, `tree-size-2` and `crit`
+stand, so a float or a tag in place of an unsigned integer is refused as
+before. A head need not be in shortest form: `tree-size-2` written
+`1a00000008` is 8.
 
 **`crit` is read.** If label 2 is present it must be a non-empty array of
-labels, each present in the protected header; otherwise the receipt is
-refused with `crit_invalid`. Only then is support checked: a receipt whose
-`crit` names a label the verifier does not implement is refused with
-`crit_unsupported`. Presence comes before support, so a `crit` that lists an
-absent label gives `crit_invalid` even when that label is also one the
-verifier does not implement. `tree-size-2` need not be
-listed in `crit`. Keys inside the `396` map stay integers, and the value under
-`396` key `-2` carries no tag.
+labels, of definite or indefinite length, each integer label in it present
+in the protected header; otherwise the receipt is refused with
+`crit_invalid`. Only then is support checked: a receipt whose `crit` names a
+label the verifier does not implement is refused with `crit_unsupported`.
+Presence comes before support, so a `crit` that lists an absent integer
+label gives `crit_invalid` even when that label is also one the verifier
+does not implement. A text string in `crit` names a label no Forestrie
+verifier implements, so it gives `crit_unsupported` without being compared
+with the header's labels. `tree-size-2` need not be listed in `crit`. Keys
+inside the `396` map stay integers, and the value under `396` key `-2`
+carries no tag.
 
 ### 1.4 The encodings
 
@@ -239,7 +262,7 @@ the log's root key or a valid delegation of it, and re-checks the presented
 grant's inclusion in its parent — the authority walk it performs on every
 publish. It parses `tree-size-2` from the protected header in the same walk
 as `alg`, requires it to equal the size it is about to store, and rejects a
-receipt that omits it or whose header is not deterministic CBOR (§1.3).
+receipt that omits it or whose header breaks the rules of §1.3.
 
 Checkpoint signing accepts **ES256 and KS256 only**. The WebAuthn algorithm is
 never a checkpoint-signing algorithm; a passkey authorises a sealer, it never
@@ -482,14 +505,15 @@ the rule is stated (§1.3 and §4 above).
 | `incomplete_tree_size` | A size is not a complete MMR size: a producer asked for a path against one, or a signed `tree-size-2` that is not complete (§1.2, §4; ADR-0072 D10.6) |
 | `size_not_uint` | `tree-size-2` is not a CBOR unsigned integer (§1.2) |
 | `label_type` | A protected-header label is neither an integer nor a text string (§1.3) |
-| `nesting_too_deep` | An item under an unread label sits at depth 17 or deeper (§1.3) |
-| `crit_invalid` | `crit` is not a non-empty array of labels that are all present in the protected header. Checked before support (§1.3) |
-| `crit_unsupported` | `crit` lists a label, present in the header, that the verifier does not implement (§1.3) |
+| `nesting_too_deep` | An item under a label sits at depth 17 or deeper, an indefinite-length array or map counting as its definite form does (§1.3) |
+| `crit_invalid` | `crit` is not a non-empty array of labels whose integer labels are all present in the protected header. Checked before support (§1.3) |
+| `crit_unsupported` | `crit` lists a label, present in the header, that the verifier does not implement, or a text string, which is never compared with the header's labels (§1.3) |
 | `signature_invalid` | The signature does not verify over the peak the proof and the entry imply (tampered ts-leaf-data, or another entry), or a Forestrie-Grant's owner signature does not verify over its payload (§4, layer A) |
 | `signature_malleable` | A receipt carries the high-s twin (`s` above n/2) of an ES256 signature, or of a KS256 signature checked by recovery. It verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify (§4, layer A; ADR-0045, amendment of 2026-11-10). A grant owner's signature is not held to it |
 | `signed_size_missing`, `signed_size_mismatch` | The protected header has no `tree-size-2`, or its `tree-size-2` is not the size the proofs reach; for a relayed chain, not the last step's (§1.2, §1.3) |
 | `chain_not_contiguous` | A relayed step's `tree-size-1` is not the previous step's `tree-size-2`, or the first step's is not the verifier's trusted base (§1.2) |
-| `shortest_form`, `key_order`, `duplicate_key`, `trailing_bytes`, `truncated`, `key_beyond_int64`, `invalid_utf8`, `indefinite_length`, `malformed` | A protected header, or an item under an unread label, breaks the deterministic-encoding rules of §1.3 (a head not in shortest form, keys not in bytewise order, a duplicate key, bytes left over or missing, an integer label outside int64, invalid UTF-8, an indefinite length, any other fault) |
+| `shortest_form`, `key_order`, `duplicate_key`, `indefinite_length`, `key_beyond_int64`, `trailing_bytes` | The protected header's map or its labels break the rules of §1.3: a head not in shortest form, labels not in bytewise order, a label twice, an indefinite-length map or text label, an integer label outside int64, or bytes after the map. None applies inside a label's value |
+| `malformed`, `truncated` | The protected header, or a value in it, is not well-formed CBOR (`malformed`), or an item, or a missing break, runs past the end of the header (`truncated`) (§1.3) |
 | `grant_payload_mismatch` | A Forestrie-Grant's `-65538` fields do not hash to its signed payload, or are absent, not a byte string, not deterministic CBOR, or off the fixed widths of the grant and leaf format (keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned 64-bit integers). The fields sit in the unprotected header and carry log authority, so a grant verifier checks their widths and recomputes the inner hash from them ([log-authority-and-grants.md](./log-authority-and-grants.md); ADR-0072 D3) |
 
 Receipts of consistency keep the form [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md)
@@ -584,7 +608,9 @@ carried inside it stays core deterministic.
 
 Verifiers and decoders reject non-canonical encodings on receipt. This is an
 enforced boundary, not an implementation preference a client is free to
-relax.
+relax. The one exception is a value in a receipt's protected header: a
+verifier steps over it, or reads it by value, without checking how it is
+encoded (§1.3).
 
 An encoder that does not guarantee deterministic, canonical output is
 unsupported, even where its output is valid CBOR by some other reading.
@@ -592,10 +618,13 @@ unsupported, even where its output is valid CBOR by some other reading.
 produce COSE/CTAP2-compatible canonical CBOR, so its output is rejected on
 the same terms as any other non-canonical encoding.
 
-The requirements for a receipt's protected header, including the grammar for
-values carried under labels a verifier does not read, are in §1.3, decided in
-[ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D6, which amends
-[ADR-0066 D9](../adr/adr-0066-sec-signed-checkpoint-size.md#d9--receipt-encoding-conformance).
+The requirements for a receipt's protected header, including how a verifier
+steps over values carried under labels it does not read, are in §1.3,
+decided in [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D6, which
+amends
+[ADR-0066 D9](../adr/adr-0066-sec-signed-checkpoint-size.md#d9--receipt-encoding-conformance),
+as [ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md)
+amends it in turn.
 
 ## Open questions
 
@@ -616,6 +645,8 @@ recorded in [implementation-status.md](./implementation-status.md).
   signed tree sizes and the verification MUSTs of §1.3.
 - [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) — adoption of
   the -01 leaf, receipts, peak receipts and encoding rules.
+- [ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md) —
+  the values of a receipt's protected header are stepped over, not checked.
 - [log-authority-and-grants.md](./log-authority-and-grants.md) — the grant
   commitment that layer C checks for a grant receipt.
 - [delegation-and-webauthn-envelopes.md](./delegation-and-webauthn-envelopes.md)

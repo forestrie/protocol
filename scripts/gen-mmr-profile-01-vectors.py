@@ -95,7 +95,8 @@ IDTIMESTAMP_BASE = 0x019AD40000000000
 # verified as the receipt of that peak, and gets the same verdict.
 PEAK_RECEIPT_ROWS = {"accept/statement-at-10-peak-receipt": 10, "reject/interior-peak-receipt-with-ts-leaf-data": 6,
                      "reject/interior-peak-receipt-with-empty-ts-leaf-data": 6,
-                     "reject/leaf-peak-receipt-without-ts-leaf-data": 10}
+                     "reject/leaf-peak-receipt-without-ts-leaf-data": 10,
+                     "reject/leaf-peak-receipt-with-tampered-ts-leaf-data": 10}
 CONTENT_1 = b"content-1"
 
 
@@ -466,6 +467,13 @@ def fixture():
          receipt(ph, [proof(10, [])], peak_sigs[10]).hex(), reject("ts_leaf_data_unsupported"),
          "the peak receipt of leaf peak 10 with its ts-leaf-data left out: a peak receipt of a leaf peak is held "
          "to the leaf rule, so the absent ts-leaf-data is unsupported (D1), as for any leaf"),
+        ("reject/leaf-peak-receipt-with-tampered-ts-leaf-data", entry_ref(by_index[10]),
+         receipt(ph, [proof(10, [], bytes.fromhex(by_index[10]["ts_leaf_data_hex"])[:-1] + b"\xff")],
+                 peak_sigs[10]).hex(),
+         reject("signature_invalid"),
+         "the peak receipt of leaf peak 10 with the last byte of its ts-leaf-data changed to a well-formed but "
+         "different idtimestamp: the unsigned ts-leaf-data no longer rebuilds the signed peak from the entry's "
+         "entry-digest, so a verifier that reads it without binding it to the peak accepts"),
         ("reject/entry-at-interior-index-with-ts-leaf-data", entry_ref(s3), mint(5, ts=s3_ts),
          reject("receipt_malformed"),
          "the entry at index 3 checked against a proof at interior index 5, its parent, carrying the entry's own "

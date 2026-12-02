@@ -3139,6 +3139,8 @@ SELF_TEST_MUTATIONS = [
      _header_verdict("reject/crit-lists-absent-unimplemented-label", {"result": "reject", "reason": "crit_unsupported"})),
     ("checkpoint-receipt-kat39.json", "crit refused as unsupported at its first text string, before an absent label",
      _header_verdict("reject/crit-lists-text-and-absent-label", {"result": "reject", "reason": "crit_unsupported"})),
+    ("checkpoint-receipt-kat39.json", "crit checked label by label, so an unimplemented label refused before a later absent one",
+     _header_verdict("reject/crit-lists-unimplemented-then-absent-label", {"result": "reject", "reason": "crit_unsupported"})),
     ("checkpoint-receipt-kat39.json", "a non-shortest integer in crit matched with the header's labels by its bytes",
      _header_verdict("crit/non-shortest-label", {"result": "reject", "reason": "crit_invalid"})),
     ("checkpoint-receipt-kat39.json", "an empty indefinite-length crit accepted, its emptiness judged from its head",

@@ -206,7 +206,7 @@ the contract rejects.
 · [ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md) D7
 · [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md) D9
 · [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md) §1.3.
-**Enforced-by:** test:univocity/test/cosecbor/cosecbor.t.sol, test:canopy/packages/shared/encoding/src/protected-header-conformance.test.ts, review
+**Enforced-by:** test:protocol/scripts/check-vectors.py, test:univocity/test/cosecbor/cosecbor.t.sol, test:canopy/packages/shared/encoding/src/protected-header-conformance.test.ts, review
 
 ### P17 — A log's authority is used only once anchored
 A log's root key authorises admission only once the chain has fixed it: the

@@ -121,7 +121,9 @@ A tag's content is stepped over as an item, as anything else is.
 - **The map.** The header's major type is checked from its first byte,
   before its head is read. A header that is not a map is `malformed`,
   whatever its head holds. The map's head is definite and in shortest
-  form, and the map fills the protected byte string.
+  form, and the map fills the protected byte string. A zero-length
+  header, `h''`, is the empty map (RFC 9052 §3), so it fails as `a0`
+  does, with `vds_unsupported`.
 - **Its labels.**
   - A label's major type is checked from its first byte, before its head
     is read. A label that is neither an integer nor a text string is

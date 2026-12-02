@@ -2339,11 +2339,14 @@ def _label(data: bytes, off: int):
 def d6_protected_header(data: bytes) -> dict:
     """A receipt's protected header, under ADR-0072 D6 as ADR-0075 amends it. Its major type is checked
     from its first byte before its head is read, so a header that is not a map is malformed, whatever
-    its head holds; an empty one is truncated. The map head is definite and in shortest form, and the
+    its head holds. A zero-length header, h'', is the empty map (RFC 9052 section 3), as a0 is, so it
+    fails as a0 does, for want of vds. The map head is definite and in shortest form, and the
     map fills the protected byte string. The labels strictly increase in bytewise order, so none
     repeats (D2). Each value is stepped over (D1). The value of a label in READ_LABELS is then read by
     value (D3); any other label holds STEPPED_OVER."""
-    if data and data[0] >> 5 != 5:
+    if not data:
+        return {}
+    if data[0] >> 5 != 5:
         raise Refused("malformed", f"the protected header is major type {data[0] >> 5}, not a map")
     _, _, n, off = _d6_head(data, 0)
     labels, prev = {}, None
@@ -3177,6 +3180,8 @@ SELF_TEST_MUTATIONS = [
      _header_verdict("reject/crit-empty-indefinite", ACCEPT_SIZE_8)),
     ("checkpoint-receipt-kat39.json", "a crit whose array head is not in shortest form refused",
      _header_verdict("crit/non-shortest-array-head", {"result": "reject", "reason": "shortest_form"})),
+    ("checkpoint-receipt-kat39.json", "a zero-length protected header refused as truncated, not read as the empty map",
+     _header_verdict("reject/header-empty-bstr", {"result": "reject", "reason": "truncated"})),
     ("checkpoint-receipt-kat39.json", "a negative vds compared with the trusted value, as if it were an unsigned integer",
      _header_verdict("reject/vds-negative", {"result": "reject", "reason": "vds_mismatch"})),
     ("checkpoint-receipt-kat39.json", "a non-shortest alg refused",

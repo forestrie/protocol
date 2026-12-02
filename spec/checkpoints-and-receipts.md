@@ -131,6 +131,9 @@ the map and its labels to that rule
   holds;
 - the map head has a definite length and an argument of the minimum length,
   and the map occupies the whole protected byte string;
+- a zero-length protected header, `h''`, is the empty map (RFC 9052 §3),
+  so it fails as `a0` does, with `vds_unsupported`, whether or not the
+  verifier holds a trusted `vds`;
 - each label's major type is likewise checked from its first byte, before
   its head is read: a label that is neither an integer nor a text string is
   `label_type`, whatever its head holds;

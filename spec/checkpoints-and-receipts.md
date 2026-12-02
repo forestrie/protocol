@@ -170,8 +170,10 @@ and its content is stepped over as an item, as anything else is.
 
 **A value the verifier reads is read by value**, whatever its encoding
 (ADR-0075 D3). The type rules for `alg`, `vds`, `tree-size-2` and `crit`
-stand, so a float or a tag in place of an unsigned integer is refused as
-before. A head need not be in shortest form: `tree-size-2` written
+stand, so a float or a tag in place of an integer is refused as before.
+`alg` is an integer, so -7.0 as a half float (`f9c700`) is not ES256, and
+a receipt of inclusion that carries it fails with `signature_invalid`. A
+head need not be in shortest form: `tree-size-2` written
 `1a00000008` is 8. Such a value is first stepped over as any other is, so
 its form and depth are checked before its type rules: a `crit` or `vds`
 nested 17 deep is `nesting_too_deep`, whatever its type rule would say.
@@ -515,7 +517,7 @@ the rule is stated (§1.3 and §4 above).
 | `nesting_too_deep` | An item under a label sits at depth 17 or deeper, an indefinite-length array or map counting as its definite form does (§1.3) |
 | `crit_invalid` | `crit` is not a non-empty array of labels whose integer labels are all present in the protected header. Checked before support (§1.3) |
 | `crit_unsupported` | `crit` lists a label, present in the header, that the verifier does not implement, or a text string, which is never compared with the header's labels (§1.3) |
-| `signature_invalid` | The signature does not verify over the peak the proof and the entry imply (tampered ts-leaf-data, or another entry), or a Forestrie-Grant's owner signature does not verify over its payload (§4, layer A) |
+| `signature_invalid` | The signature does not verify over the peak the proof and the entry imply (tampered ts-leaf-data, or another entry), the protected `alg` is not the integer -7 of ES256 (§1.3), or a Forestrie-Grant's owner signature does not verify over its payload (§4, layer A) |
 | `signature_malleable` | A receipt carries the high-s twin (`s` above n/2) of an ES256 signature, or of a KS256 signature checked by recovery. It verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify (§4, layer A; ADR-0045, amendment of 2026-11-10). A grant owner's signature is not held to it |
 | `signed_size_missing`, `signed_size_mismatch` | The protected header has no `tree-size-2`, or its `tree-size-2` is not the size the proofs reach; for a relayed chain, not the last step's (§1.2, §1.3) |
 | `chain_not_contiguous` | A relayed step's `tree-size-1` is not the previous step's `tree-size-2`, or the first step's is not the verifier's trusted base (§1.2) |

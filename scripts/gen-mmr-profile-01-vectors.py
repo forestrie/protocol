@@ -390,6 +390,8 @@ def fixture():
     path3 = [nodes[k] for k in cv.inclusion_proof_path(3, size - 1)]
     vds2 = peak_receipt_protected(vds=2)
     novds = peak_receipt_protected(vds=None)
+    assert ph[:3] == b"\xa3\x01\x26"
+    alg_half = ph[:1] + b"\x01\xf9\xc7\x00" + ph[3:]  # alg -7.0 as a half float, the rest as the peak receipts'
     tampered_ts = cv.forestrie_ts_leaf_data((int.from_bytes(s3_ts[1:], "big") + 1).to_bytes(8, "big"))
 
     # The 62 bound (D10.4): the grant's leaf at index 0 under 62 or 63 siblings, its peak signed.
@@ -526,6 +528,10 @@ def fixture():
          reject("vds_unsupported"), "signed with vds 2"),
         ("reject/vds-absent", entry_ref(s3), mint(3, protected=novds, sig=SEALER.sign(cv.sig_structure(novds, nodes[6]))),
          reject("vds_unsupported"), "signed without vds (D7)"),
+        ("reject/alg-half-float", entry_ref(s3),
+         mint(3, protected=alg_half, sig=SEALER.sign(cv.sig_structure(alg_half, nodes[6]))), reject("signature_invalid"),
+         "signed with alg -7.0 as a half float (f9 c700): alg is an integer (ADR-0075 D3), so a float equal to -7 is "
+         "not ES256, and the receipt is refused as one of any other alg is"),
     ]
 
     inclusion_paths = [

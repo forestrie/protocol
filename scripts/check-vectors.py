@@ -2667,7 +2667,9 @@ def verify_inclusion(receipt: bytes, entry_digest: bytes, sealer) -> dict:
     idtimestamp = read_ts_leaf_data(ts_leaf_data)
     peak = included_root(index, leaf_value(index, ts_leaf_data, entry_digest), path)
     refuse_high_s(parts["signature"])
-    if parts["protected"].get(LABEL_ALG) != ES256_ALG or not es256_verify(
+    # alg is an integer (ADR-0075 D3): a float equal to -7, such as f9 c700, is not ES256.
+    alg = parts["protected"].get(LABEL_ALG)
+    if not is_int_label(alg) or alg != ES256_ALG or not es256_verify(
             sealer, sig_structure(parts["protected_bytes"], peak), parts["signature"]):
         raise Refused("signature_invalid")
     return {"index": index, "idtimestamp": idtimestamp, "peak": peak}
@@ -3090,6 +3092,9 @@ SELF_TEST_MUTATIONS = [
     ("mmr-profile-01.json", "a statement signature that does not verify, its digest recomputed", _resigned_statement),
     ("mmr-profile-01.json", "a leaf's entry-digest",
      lambda v: _set(v["log"]["entries"][1], entry_digest_hex=_flip(v["log"]["entries"][1]["entry_digest_hex"]))),
+    ("mmr-profile-01.json", "an alg of -7.0 as a half float accepted as ES256",
+     lambda v: _set(_named(v["inclusion_receipts"], "reject/alg-half-float"),
+                    expect=_named(v["inclusion_receipts"], "accept/statement-at-3")["expect"])),
     ("mmr-profile-01.json", "a receipt refusal's reason",
      lambda v: _set(_named(v["inclusion_receipts"], "reject/attached-payload"), expect={"result": "reject", "reason": "signature_invalid"})),
     ("checkpoint-receipt-kat39.json", "a vds negative whose header lost its defect",

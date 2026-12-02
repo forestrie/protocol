@@ -139,7 +139,8 @@ reason. A reader that took the head first would call a header of `9f ff`
 
 The type rules for `alg`, `vds`, `tree-size-2` and `crit` stand. For
 example, `vds` and `tree-size-2` are unsigned integers, and a float or a
-tag in their place is refused as today. Their heads need not be in
+tag in their place is refused as today. `alg` is an integer, so -7.0 as
+a half float (`f9c700`) is not ES256. A read value's head need not be in
 shortest form: `tree-size-2` written `1a00000008` is 8.
 
 A verifier steps over every label's value as D1 says, a value it reads

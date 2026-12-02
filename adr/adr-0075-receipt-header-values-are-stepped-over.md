@@ -30,7 +30,7 @@ ADR-0072 D6 adopts -01 §8: a receipt's protected header is core
 deterministic CBOR (RFC 8949 §4.2.1). A verifier checks the value of every
 label it does not read, at every depth, for:
 
-- shortest-form heads;
+- shortest-form heads and definite lengths;
 - map keys in bytewise order;
 - floats in their shortest form;
 - valid UTF-8, which is Forestrie's own addition;
@@ -64,30 +64,46 @@ receipts carry it, D6 has the contract validate that whole map on every
 publish, including a per-byte UTF-8 check of each string.
 
 A change proposed for draft -02 of COSE Receipts for MMRs keeps the label
-rule and definite lengths. It drops determinism inside label values, and
-says a verifier steps over an unrecognised label's value without checking
-it.
+rule. The map head and its labels have definite lengths and arguments of
+the minimum length, as RFC 9052 §9 requires of the structures it covers,
+and the labels are in bytewise order. It drops every rule on the values:
+
+- a value need only be well-formed CBOR;
+- a verifier reads the value of a label it recognises by value, whatever
+  its encoding;
+- it steps over the value of a label it does not recognise, neither
+  checking nor relying on anything in it.
 
 ## Decision
 
 ### D1 — The value of an unread label is stepped over (amends ADR-0072 D6.3)
 
 A verifier steps over the value of a protected header label it does not
-read. It checks only three things:
+read. It checks only two things:
 
-- **Well-formed.** The value is well-formed CBOR, so it has:
-  - no reserved additional information (28 to 30);
-  - no break code as an item;
-  - no two-byte simple value below 32;
-  - no item running past the end of the header (`malformed`,
-    `truncated`).
-- **Definite lengths.** Every length in it is definite
-  (`indefinite_length`).
+- **Well-formed.** The value is well-formed CBOR (RFC 8949 §3 and
+  Appendix F). Each of these is `malformed`:
+  - reserved additional information (28 to 30);
+  - additional information 31 on an integer, a negative integer or a
+    tag;
+  - a break code that does not close an open indefinite-length string,
+    array or map;
+  - an indefinite-length map with an odd number of items at its break;
+  - a chunk of an indefinite-length string that is not a definite-length
+    string of the same major type;
+  - a two-byte simple value below 32.
+
+  An item or a missing break that runs past the end of the header is
+  `truncated`.
 - **Bounded depth.** Nothing nests deeper than 16, counting as ADR-0072
-  D6 counts it: the label's value is depth 0 (`nesting_too_deep`).
+  D6 counts it: the label's value is depth 0 (`nesting_too_deep`). An
+  indefinite-length array or map counts as its definite form does. The
+  chunks of an indefinite-length string are part of the string and add no
+  depth.
 
 It does not check:
 
+- whether lengths are definite;
 - that heads are in shortest form;
 - the form of a float or of a NaN;
 - the order of a nested map's keys, or whether one repeats;
@@ -101,7 +117,8 @@ A tag's content is stepped over as an item, as anything else is.
   the protected byte string.
 - **Its labels.**
   - Each is in shortest form, and is either an integer within int64 or a
-    text string.
+    text string. A text label has a definite length
+    (`indefinite_length`).
   - They strictly increase in bytewise order, so none repeats.
   - A text label is compared by its bytes and is not checked as UTF-8.
     It cannot match a label a verifier reads.
@@ -113,6 +130,11 @@ The type rules for `alg`, `vds`, `tree-size-2` and `crit` stand. For
 example, `vds` and `tree-size-2` are unsigned integers, and a float or a
 tag in their place is refused as today. Their heads need not be in
 shortest form: `tree-size-2` written `1a00000008` is 8.
+
+`crit` may be an indefinite-length array, and each integer label in it is
+read by value. A text string in `crit` names a label no Forestrie verifier
+implements, so the receipt is refused (`crit_unsupported`) without the
+string being compared with the header's labels.
 
 ### D4 — What Forestrie emits does not change
 
@@ -152,8 +174,8 @@ easier.
 
 P16 keeps its encode side and its scope. Its verifier clause becomes: a
 verifier skips a protected header label it does not read, whatever its
-type, checking only that the value is well-formed, uses definite lengths
-and nests at most 16 deep, and it honours `crit`. This redefines a rule,
+type, checking only that the value is well-formed and nests at most 16
+deep, and it honours `crit`. This redefines a rule,
 so `rules/platform.md` becomes version 3.0.0.
 
 ### When it takes effect
@@ -169,8 +191,9 @@ Positive:
 
 - **The contract shrinks, and so does its per-publish work.**
   - The header parser's skip checks structure only.
-  - Its float-form checks and its UTF-8 validator go. Today they serve
-    only the skip of unread values.
+  - Its shortest-form checks on values, its float-form checks and its
+    UTF-8 validator go. Today they serve only the skip of unread values.
+    Break handling, which is smaller, comes in (see the negatives).
   - The skip of nested values is still one iterative pass with a fixed
     16-entry stack, no allocation and no value decoding.
   - A header with no unread label costs what it costs today.
@@ -185,7 +208,13 @@ Positive:
 
 Negative and accepted:
 
-- **Twenty-five KAT-39 verdicts change from reject to accept:**
+- **The contract handles indefinite lengths.** Its skip learns the
+  break code and the rules of D1. A Foundry sketch under univocity's
+  compiler settings measured about 28 more lines, 367 more bytes of
+  bytecode and 1,400 to 1,900 more gas to step over a typical CWT Claims
+  map. A header with no unread label, such as every header Forestrie
+  emits today, costs nothing more.
+- **Twenty-eight KAT-39 verdicts change from reject to accept:**
   - **Floats:** `reject/mt7-single-float-1.0`, `reject/mt7-double-float-1.0`,
     `reject/mt7-double-100000`, `reject/mt7-double-nan`,
     `reject/mt7-half-nan-payload`, `reject/mt7-half-nan-negative`,
@@ -196,6 +225,8 @@ Negative and accepted:
     `reject/array-count-not-shortest`, `reject/map-count-not-shortest`,
     `reject/bstr-length-not-shortest`, `reject/tstr-length-not-shortest`,
     `reject/negative-int-not-shortest`, `reject/tag-head-not-shortest`.
+  - **Indefinite lengths inside values:** `reject/indefinite-bstr`,
+    `reject/indefinite-tstr`, `reject/nested-indefinite-array`.
   - **Read values (D3):** `reject/non-shortest-value-4-byte`,
     `reject/non-shortest-value-1-byte`.
   - **Nested maps (D5):** `reject/nested-map-key-order`,
@@ -205,9 +236,8 @@ Negative and accepted:
     `reject/text-label-invalid-utf8`.
 
   Every other KAT-39 row keeps its verdict, among them the rows on:
-  - the map head;
+  - the map head, `reject/indefinite-map` included;
   - label order, form and type;
-  - indefinite lengths;
   - depth 17;
   - well-formedness.
 
@@ -225,18 +255,17 @@ Negative and accepted:
 - **Keep D6, bounded and measured.** Rejected: it validates what no
   verifier reads, and its cost grows with every value a receipt carries,
   CWT Claims first.
-- **Also drop definite lengths.**
-  - The cost: break-code handling in every verifier, about thirty lines
-    in the contract, and edge cases that each need a vector:
-    - a break with no indefinite item open;
-    - an odd map before its break;
-    - a chunk of the wrong type;
-    - truncation before the break;
-    - an indefinite item at the depth limit.
-  - The gain: nothing in practice. RFC 8949 §4.1 already prefers definite
-    lengths whenever the length is known, which it always is for a
-    header value.
-  - Rejected.
+- **Keep definite lengths inside values.** This would spare every
+  verifier the break code and its edge cases, each of which needs a
+  vector. Rejected:
+  - It is a rule about values no verifier reads, which COSE, COSE
+    Receipts, SCITT and the CCF profile do not have. RFC 8949 §4.1 prefers
+    definite lengths but does not require them, and RFC 9052 §9 requires
+    them only of the structures it covers.
+  - A verifier would still inspect every head of every unread value for
+    its length form, which is the kind of check this ADR removes.
+  - The break handling it saves is small, and only a receipt that carries
+    an unread value pays for it.
 - **Drop the label rule too, as COSE alone allows.** Rejected: duplicate
   detection would need labels decoded to values and compared with every
   earlier one, or a set in memory, and code for non-shortest labels.
@@ -250,15 +279,30 @@ Negative and accepted:
 
 1. **Spec.** Rewrite `spec/checkpoints-and-receipts.md` in two places:
    - §1.3's paragraph on unread labels;
-   - the reason table, where `shortest_form`, `key_order` and
-     `duplicate_key` now apply to the map and its labels, and
-     `invalid_utf8` goes.
+   - the reason table, where `shortest_form`, `key_order`,
+     `duplicate_key` and `indefinite_length` now apply to the map and its
+     labels, and `invalid_utf8` goes.
 2. **Vectors.**
-   - Flip the twenty-five KAT-39 rows.
-   - Add accepted rows for a CWT Claims map under label 15 whose keys are
-     out of order, and for a non-shortest `vds`.
+   - Flip the twenty-eight KAT-39 rows.
+   - Add accepted rows for:
+     - a CWT Claims map under label 15 whose keys are out of order;
+     - a non-shortest `vds`;
+     - an indefinite-length map, and an indefinite-length string of no
+       chunks, under an unread label;
+     - indefinite-length arrays sixteen deep;
+     - `crit` as an indefinite-length array.
+   - Add refused rows for:
+     - indefinite-length arrays seventeen deep (`nesting_too_deep`);
+     - under an unread label, each `malformed` case of D1 that no row
+       covers yet: a break with nothing open, an odd map at its break, a
+       chunk of the wrong type, an indefinite chunk, and additional
+       information 31 on an integer and on a tag;
+     - a header that ends before a break (`truncated`);
+     - an indefinite-length text label (`indefinite_length`);
+     - a text string in `crit` (`crit_unsupported`).
 3. **Reference.** `scripts/check-vectors.py` gains a skip separate from
-   `d6_item`, which still checks the proof structures.
+   `d6_item`, which still checks the proof structures. The skip handles
+   indefinite lengths; `d6_item` still refuses them.
 4. **Rules.** Redefine `rules/platform.md` P16 and tag `rules-v3.0.0`.
 5. **Verifiers.** Relax the Go and TypeScript protected header decoders
    and the univocity header parser to D1 to D3.

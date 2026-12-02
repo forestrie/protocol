@@ -1,13 +1,14 @@
 ---
 id: adr-0075-receipt-header-values-are-stepped-over
 title: Receipt header values are stepped over, not checked
-status: discuss
+status: accepted
 created: 2026-12-02
 updated: 2026-12-02
 categories: [WIRE-FORMAT, VERIFICATION, UNIVOCITY, PROTOCOL]
 amends: [adr-0072-mmr-profile-01-adoption]
 refs:
   - "https://datatracker.ietf.org/doc/html/draft-ietf-scitt-receipts-mmr-profile-01#section-8"
+  - "https://github.com/ietf-wg-scitt/draft-ietf-scitt-receipts-mmr-profile"
   - "https://www.rfc-editor.org/rfc/rfc9052.html#section-9"
   - "https://www.rfc-editor.org/rfc/rfc9942.html"
   - "https://www.rfc-editor.org/rfc/rfc9943.html#section-6"
@@ -20,8 +21,8 @@ refs:
 A Forestrie verifier keeps -01's strict rule for a receipt's protected
 header map and its labels. It stops checking how the values of labels it
 does not read are encoded. This amends decision D6 of
-[ADR-0072](./adr-0072-mmr-profile-01-adoption.md). It takes effect only
-with the matching change to COSE Receipts for MMRs (see
+[ADR-0072](./adr-0072-mmr-profile-01-adoption.md). It took effect with the
+matching change to COSE Receipts for MMRs (see
 [When it takes effect](#when-it-takes-effect)).
 
 ## Context
@@ -63,10 +64,11 @@ header: a map holding `iss` and `sub` text strings. Once Forestrie's
 receipts carry it, D6 has the contract validate that whole map on every
 publish, including a per-byte UTF-8 check of each string.
 
-A change proposed for draft -02 of COSE Receipts for MMRs keeps the label
-rule. The map head and its labels have definite lengths and arguments of
-the minimum length, as RFC 9052 §9 requires of the structures it covers,
-and the labels are in bytewise order. It drops every rule on the values:
+The change the working group took for draft -02 of COSE Receipts for MMRs
+keeps the label rule. The map head and its labels have definite lengths
+and arguments of the minimum length, as RFC 9052 §9 requires of the
+structures it covers, and the labels are in bytewise order. It drops every
+rule on the values:
 
 - a value need only be well-formed CBOR;
 - a verifier reads the value of a label it recognises by value, whatever
@@ -180,10 +182,11 @@ so `rules/platform.md` becomes version 3.0.0.
 
 ### When it takes effect
 
-This ADR is accepted only once the draft change is in the working group's
-copy of COSE Receipts for MMRs. Until then, -01's rule binds a conforming
-verifier, and ADR-0072 D6 stands unchanged. If the working group declines
-the change, this ADR is rejected.
+The working group's copy of COSE Receipts for MMRs
+([source](https://github.com/ietf-wg-scitt/draft-ietf-scitt-receipts-mmr-profile))
+took the matching change on 2026-12-02, and this ADR took effect with it.
+Draft -01, as published, keeps the stricter rule. Every header Forestrie
+emits meets both (D4).
 
 ## Consequences
 
@@ -241,14 +244,15 @@ Negative and accepted:
   - depth 17;
   - well-formedness.
 
-  `invalid_utf8` is no longer a receipt reason.
+  Each is renamed for its verdict: `reject/` becomes `skip/`, or `read/`
+  for the two rows on `tree-size-2`. `invalid_utf8` is no longer a receipt
+  reason.
 - **A MAJOR rules version.** Every repository re-pins `rules-v3.0.0`.
 - **Every verifier built under D6 relaxes.** That covers the reference,
   the Go and TypeScript protected header decoders, and the contract's
   parser.
-- **The timing is not Forestrie's.** It depends on the working group.
-  Forestrie's depth limit of 16 stays a restriction beyond the draft, as
-  it is under D6.
+- **The depth limit stays Forestrie's own.** Forestrie's limit of 16 stays
+  a restriction beyond the draft, as it is under D6.
 
 ## Alternatives Considered
 

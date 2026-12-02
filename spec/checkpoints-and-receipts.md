@@ -410,10 +410,14 @@ log id (`0x00…`), a statement's data-hash input with `d2 84`.
 In a Forestrie log it is exactly `0x01` followed by the 8-byte idtimestamp
 where the proof is at a leaf index, `index_height(index) == 0`, and it is
 absent where the index is an interior node (a peak receipt, §1.4). A
-Forestrie verifier of a proof at a leaf index requires that shape and fails
-closed with `ts_leaf_data_unsupported` before computing the leaf; it also
-refuses ts-leaf-data on an interior-node proof. A verifier that checks an
-entry requires a leaf index. The bare MMR
+Forestrie verifier of a proof at a leaf index, a peak receipt of a leaf peak
+included, requires that shape and fails closed with `ts_leaf_data_unsupported`
+before computing the leaf. It refuses ts-leaf-data on an interior-node proof,
+whatever its shape, with `receipt_malformed` (ADR-0072 D10.1). A verifier that
+checks an entry needs no separate check that the index is a leaf: at an
+interior index the entry check refuses with `receipt_malformed` when
+ts-leaf-data is present, and with `ts_leaf_data_unsupported` when it is
+absent. The bare MMR
 primitives hash it without reading it, so other -01 logs verify with them. A
 verifier reads the idtimestamp from bytes 1 to 8 of the proof's ts-leaf-data;
 the caller does not supply it, and the endorsement window
@@ -468,7 +472,7 @@ the rule is stated (§1.3 and §4 above).
 
 | Reason | Rule it enforces |
 |---|---|
-| `receipt_malformed` | A receipt of inclusion has an attached payload, more than one inclusion proof, the -00 `{1, 2}` map form, or a path element that is not 32 bytes (§4; ADR-0072 D10.1 to D10.3) |
+| `receipt_malformed` | A receipt of inclusion has an attached payload, more than one inclusion proof, the -00 `{1, 2}` map form, a path element that is not 32 bytes, or ts-leaf-data on an interior-node proof (D10.1) (§4; ADR-0072 D10.1 to D10.3) |
 | `receipt_count` | Label `394` does not hold exactly one receipt on a Forestrie-Grant or on a statement the caller declares minted by a Forestrie registration service; or, on any other transparent statement, not exactly one receipt verifies under the caller's trust root (§4; [ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)) |
 | `incomplete_tree_size` | A size is not a complete MMR size: a producer asked for a path against one, or a signed `tree-size-2` that is not complete (§1.2, §4; ADR-0072 D10.6) |
 | `size_not_uint` | `tree-size-2` is not a CBOR unsigned integer (§1.2) |

@@ -446,6 +446,13 @@ def fixture():
          mint(3, proofs=[proof(3, path3, s3_ts), proof(4, [nodes[k] for k in cv.inclusion_proof_path(4, size - 1)],
                                                          bytes.fromhex(by_index[4]["ts_leaf_data_hex"]))]),
          reject("receipt_malformed"), "proofs for indexes 3 and 4 under one peak; a Forestrie receipt carries one (D10.3)"),
+        ("reject/no-inclusion-proofs", entry_ref(s3), receipt(ph, [], peak_sigs[6]).hex(), reject("receipt_malformed"),
+         "396 -> {-1: []}: a decoder may carry zero or several inclusion proofs, but a Forestrie verifier requires "
+         "exactly one (D10.3), so none is malformed"),
+        ("reject/no-verifiable-data-proofs", entry_ref(s3),
+         (TAG18 + b"\x84" + enc(ph) + enc({}) + NIL + enc(peak_sigs[6])).hex(), reject("receipt_malformed"),
+         "no 396 label in the unprotected header, so no inclusion proof: a Forestrie verifier requires exactly "
+         "one (D10.3)"),
         ("reject/map-form-proof", entry_ref(s3), receipt(ph, [{1: 3, 2: path3}], peak_sigs[6]).hex(),
          reject("receipt_malformed"), "the -00 inclusion proof, a {1: index, 2: path} map"),
         ("reject/unprotected-array-of-tag-396", entry_ref(s3),

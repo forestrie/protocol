@@ -113,7 +113,7 @@ It does not check:
 
 A tag's content is stepped over as an item, as anything else is.
 
-### D2 — The map and its labels stay strict (restates ADR-0072 D6.2 and D6.4)
+### D2 — The map and its labels stay strict (restates ADR-0072 D6.2)
 
 - **The map.** Its head is definite and in shortest form, and it fills
   the protected byte string.
@@ -124,9 +124,9 @@ A tag's content is stepped over as an item, as anything else is.
   - They strictly increase in bytewise order, so none repeats.
   - A text label is compared by its bytes and is not checked as UTF-8.
     It cannot match a label a verifier reads.
-- **`crit`** is read as ADR-0072 D6.4 says.
+- **`crit`** is read as D3 says.
 
-### D3 — A value the verifier reads is read by value
+### D3 — A value the verifier reads is read by value (amends ADR-0072 D6.4)
 
 The type rules for `alg`, `vds`, `tree-size-2` and `crit` stand. For
 example, `vds` and `tree-size-2` are unsigned integers, and a float or a

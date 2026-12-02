@@ -113,7 +113,7 @@ It does not check:
 
 A tag's content is stepped over as an item, as anything else is.
 
-### D2 — The map and its labels stay strict (restates ADR-0072 D6.2)
+### D2 — The map and its labels stay strict (amends ADR-0072 D6.2)
 
 - **The map.** Its head is definite and in shortest form, and it fills
   the protected byte string.

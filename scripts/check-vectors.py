@@ -2379,9 +2379,10 @@ def check_crit(header: dict, implemented) -> None:
 
 def check_vds(header: dict, trusted) -> None:
     """D7: vds is required. A verifier without a trusted value requires a supported one; one with a
-    trusted value requires equality with it."""
+    trusted value requires equality with it. A vds that is absent or not an unsigned integer, a
+    negative integer included, is unsupported either way (spec section 1.2, item 5)."""
     vds = header.get(LABEL_VDS)
-    if not (isinstance(vds, int) and not isinstance(vds, Simple)) or (trusted is None and vds != VDS_MMR_SHA256):
+    if not (is_int_label(vds) and vds >= 0) or (trusted is None and vds != VDS_MMR_SHA256):
         raise Refused("vds_unsupported", repr(vds))
     if trusted is not None and vds != trusted:
         raise Refused("vds_mismatch", f"{vds}, trusted {trusted}")
@@ -3167,6 +3168,8 @@ SELF_TEST_MUTATIONS = [
      _header_verdict("reject/crit-empty-indefinite", ACCEPT_SIZE_8)),
     ("checkpoint-receipt-kat39.json", "a crit whose array head is not in shortest form refused",
      _header_verdict("crit/non-shortest-array-head", {"result": "reject", "reason": "shortest_form"})),
+    ("checkpoint-receipt-kat39.json", "a negative vds compared with the trusted value, as if it were an unsigned integer",
+     _header_verdict("reject/vds-negative", {"result": "reject", "reason": "vds_mismatch"})),
     ("checkpoint-receipt-kat39.json", "a non-shortest alg refused",
      _header_verdict("read/alg-1-byte-arg", {"result": "reject", "reason": "shortest_form"})),
     ("erc7710-statements.json", "a delegation signature byte",

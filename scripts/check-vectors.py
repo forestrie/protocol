@@ -3159,6 +3159,8 @@ SELF_TEST_MUTATIONS = [
      _header_verdict("reject/header-array-head-not-shortest", {"result": "reject", "reason": "shortest_form"})),
     ("checkpoint-receipt-kat39.json", "a text string in crit compared with the header's labels",
      _header_verdict("reject/crit-lists-text-label", {"result": "reject", "reason": "crit_invalid"})),
+    ("checkpoint-receipt-kat39.json", "a byte string in crit taken for a text string, so unsupported",
+     _header_verdict("reject/crit-lists-byte-string", {"result": "reject", "reason": "crit_unsupported"})),
     ("checkpoint-receipt-kat39.json", "crit's support checked before the presence of its labels",
      _header_verdict("reject/crit-lists-absent-unimplemented-label", {"result": "reject", "reason": "crit_unsupported"})),
     ("checkpoint-receipt-kat39.json", "crit refused as unsupported at its first text string, before an absent label",

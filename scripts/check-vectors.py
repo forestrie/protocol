@@ -2321,16 +2321,17 @@ def read_value(data: bytes, off: int):
 
 def _label(data: bytes, off: int):
     """ADR-0075 D2: one label, its head in shortest form. An integer within int64, or a text string of
-    definite length, held as its bytes (indefinite_length otherwise). (label, offset after it)."""
+    definite length, held as its bytes (indefinite_length otherwise). Any other major type is
+    label_type, decided before its head is read, so whatever that head holds. (label, offset after it)."""
+    if off < len(data) and data[off] >> 5 not in (0, 1, 3):
+        raise Refused("label_type", f"label of major type {data[off] >> 5}")
     major, _, n, end = _d6_head(data, off)
     if major in (0, 1):
         label = n if major == 0 else -1 - n
         if not INT64_MIN <= label <= INT64_MAX:
             raise Refused("key_beyond_int64", str(label))
         return label, end
-    if major == 3:
-        return Text(data[end:_string_end(data, end, n)]), end + n
-    raise Refused("label_type", f"label {data[off:end].hex()}")
+    return Text(data[end:_string_end(data, end, n)]), end + n
 
 
 def d6_protected_header(data: bytes) -> dict:
@@ -3133,6 +3134,8 @@ SELF_TEST_MUTATIONS = [
      _header_verdict("reject/indefinite-text-label", ACCEPT_SIZE_8)),
     ("checkpoint-receipt-kat39.json", "a text label whose length is not in shortest form accepted, so one text label can repeat",
      _header_verdict("reject/text-label-length-not-shortest", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "an indefinite-length array label refused for its head, not its type",
+     _header_verdict("reject/indefinite-array-label", {"result": "reject", "reason": "indefinite_length"})),
     ("checkpoint-receipt-kat39.json", "a text string in crit compared with the header's labels",
      _header_verdict("reject/crit-lists-text-label", {"result": "reject", "reason": "crit_invalid"})),
     ("checkpoint-receipt-kat39.json", "crit's support checked before the presence of its labels",

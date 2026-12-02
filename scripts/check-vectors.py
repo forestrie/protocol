@@ -2085,6 +2085,14 @@ def read_ts_leaf_data(ts_leaf_data: bytes) -> bytes:
     return ts_leaf_data[1:]
 
 
+def refuse_interior_ts_leaf_data(index: int, ts_leaf_data: bytes) -> None:
+    """D10.1: ts-leaf-data is present for every Forestrie leaf and absent for an interior node. Keyed
+    on the index's height, not on the kind of receipt: present on an interior node (height above 0),
+    whatever its shape, is receipt_malformed, before it is read."""
+    if index_height(index) > 0 and ts_leaf_data:
+        raise Refused("receipt_malformed", "ts-leaf-data on an interior-node proof (D10.1)")
+
+
 # --- D6: core deterministic CBOR, as a receipt's protected header must be ----------------------
 
 def _d6_head(data: bytes, off: int):
@@ -2499,6 +2507,9 @@ def verify_inclusion(receipt: bytes, entry_digest: bytes, sealer) -> dict:
     if parts["payload"] is not None:
         raise Refused("receipt_malformed", "an attached payload (D10.2)")
     index, path, ts_leaf_data = inclusion_proof(parts)
+    refuse_interior_ts_leaf_data(index, ts_leaf_data)
+    # An entry is a leaf, so its check reads ts-leaf-data whatever the index: absent at an interior
+    # index is ts_leaf_data_unsupported. No separate leaf-index check is needed.
     idtimestamp = read_ts_leaf_data(ts_leaf_data)
     peak = included_root(index, leaf_value(index, ts_leaf_data, entry_digest), path)
     refuse_high_s(parts["signature"])
@@ -2519,8 +2530,9 @@ def verify_peak_receipt(receipt: bytes, peak: bytes, sealer, leaf_entry_digest: 
     index, path, ts_leaf_data = inclusion_proof(parts)
     if path:
         raise Refused("receipt_malformed", "a peak receipt has an empty path")
-    if bool(ts_leaf_data) != (index_height(index) == 0):
-        raise Refused("receipt_malformed", "ts-leaf-data is present exactly for a leaf (D9, D10.1)")
+    refuse_interior_ts_leaf_data(index, ts_leaf_data)
+    if index_height(index) == 0:
+        read_ts_leaf_data(ts_leaf_data)  # a leaf peak is held to the leaf rule (D1)
     if leaf_entry_digest is not None and ts_leaf_data and leaf_value(index, ts_leaf_data, leaf_entry_digest) != peak:
         raise Refused("signature_invalid", "the ts-leaf-data does not rebuild the peak from the leaf's entry-digest")
     refuse_high_s(parts["signature"])

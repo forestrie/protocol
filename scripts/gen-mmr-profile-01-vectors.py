@@ -471,6 +471,11 @@ def fixture():
          "the entry at index 3 checked against a proof at interior index 5, its parent, carrying the entry's own "
          "ts-leaf-data: ts-leaf-data on an interior-node proof is malformed (D10.1), whatever its shape, before "
          "it is read"),
+        ("reject/entry-at-interior-index-with-version-2-ts-leaf-data", entry_ref(s3),
+         mint(5, ts=b"\x02" + s3_ts[1:]), reject("receipt_malformed"),
+         "the entry at index 3 checked against a proof at interior index 5 carrying a version 0x02 ts-leaf-data, "
+         "which the leaf rule would refuse as unsupported (D1): the interior-node refusal comes first (D10.1), "
+         "before the value is read, so a verifier that reads first or refuses only a Forestrie-shaped value fails"),
         ("reject/entry-at-interior-index-with-empty-ts-leaf-data", entry_ref(s3), mint(5, ts=b""),
          reject("receipt_malformed"),
          "the entry at index 3 checked against a proof at interior index 5 carrying a present but zero-length "

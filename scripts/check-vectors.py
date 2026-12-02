@@ -3134,6 +3134,8 @@ SELF_TEST_MUTATIONS = [
      _header_verdict("reject/indefinite-text-label", ACCEPT_SIZE_8)),
     ("checkpoint-receipt-kat39.json", "a text label whose length is not in shortest form accepted, so one text label can repeat",
      _header_verdict("reject/text-label-length-not-shortest", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a negative label read by value, so tree-size-2's label can repeat",
+     _header_verdict("reject/negative-label-not-shortest", ACCEPT_SIZE_8)),
     ("checkpoint-receipt-kat39.json", "an indefinite-length array label refused for its head, not its type",
      _header_verdict("reject/indefinite-array-label", {"result": "reject", "reason": "indefinite_length"})),
     ("checkpoint-receipt-kat39.json", "a text string in crit compared with the header's labels",

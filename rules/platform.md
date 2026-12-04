@@ -1,9 +1,9 @@
 ---
 id: platform
 title: Platform invariants
-version: 2.0.0
+version: 3.0.0
 created: 2026-09-12
-amended: 2026-11-29
+amended: 2026-12-02
 ---
 
 # Platform invariants
@@ -192,18 +192,21 @@ silently — a stale proof, or a cached 404 that blocks a later write.
 ### P16 — Conformant COSE/CBOR everywhere
 Every format Forestrie defines or emits is strict SCITT/COSE with RFC 8949
 §4.2.1 core deterministic encoding (map keys in bytewise order), on encode
-**and** on decode, with no exception. A Signed Statement a client submits is
-held to a strict COSE envelope and hashed as submitted (ADR-0072 D2). A
-verifier skips a protected-header label it does not read whatever its type,
-after applying the same deterministic checks at every depth, and honours
-`crit` (ADR-0072 D6). **Why:** on-chain verifiability and interop depend on
-exact bytes; verifiers that disagree about one encoding let the contract
-anchor a checkpoint that a replica cannot re-verify, and a lax or
-tag-mangling codec produces receipts the contract rejects.
+**and** on decode, except that a verifier steps over, or reads by value,
+the values in a receipt's protected header (ADR-0075). A Signed Statement a
+client submits is held to a strict COSE envelope and hashed as submitted
+(ADR-0072 D2). A verifier skips a protected header label it does not read,
+whatever its type, checking only that the value is well-formed and nests at
+most 16 deep, and it honours `crit` (ADR-0072 D6, ADR-0075). **Why:**
+on-chain verifiability and interop depend on exact bytes; verifiers that
+disagree about one encoding let the contract anchor a checkpoint that a
+replica cannot re-verify, and a lax or tag-mangling codec produces receipts
+the contract rejects.
 [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D2 and D6
+· [ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md) D7
 · [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md) D9
 · [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md) §1.3.
-**Enforced-by:** test:univocity/test/cosecbor/cosecbor.t.sol, test:canopy/packages/shared/encoding/src/protected-header-conformance.test.ts, review
+**Enforced-by:** test:protocol/scripts/check-vectors.py, test:univocity/test/cosecbor/cosecbor.t.sol, test:canopy/packages/shared/encoding/src/protected-header-conformance.test.ts, review
 
 ### P17 — A log's authority is used only once anchored
 A log's root key authorises admission only once the chain has fixed it: the

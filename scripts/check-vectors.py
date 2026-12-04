@@ -11,7 +11,8 @@ fixtures, and fails unless every mutation is caught. Without it:
 - mmr-profile-01-known-answers.json: the working group's known answers,
   recomputed with the draft's own algorithms, written here from its text.
 - checkpoint-receipt-kat39.json: the tree is the known answers' MMR(39), and
-  every protected-header row has the verdict ADR-0072 D6 and D7 give it.
+  every protected-header row has the verdict ADR-0072 D6, as ADR-0075 amends
+  it, and D7 give it.
 - mmr-profile-01.json: leaf values, ts-leaf-data, entry-digests and the
   strict envelope, a log and its checkpoint with peak receipts, receipts of
   inclusion and their refusals, the 62 bound, inclusion paths against
@@ -2094,7 +2095,7 @@ def refuse_interior_ts_leaf_data(index: int, ts_leaf_data) -> None:
         raise Refused("receipt_malformed", "ts-leaf-data on an interior-node proof (D10.1)")
 
 
-# --- D6: core deterministic CBOR, as a receipt's protected header must be ----------------------
+# --- D6: core deterministic CBOR, as the proof structures and a header's map and labels must be --
 
 def _d6_head(data: bytes, off: int):
     """(major, additional information, argument, offset after the head) for a definite head in shortest form."""
@@ -2137,8 +2138,10 @@ def _d6_float(width: int, bits: int) -> float:
 
 
 def d6_item(data: bytes, off: int, depth: int):
-    """One item `depth` below a label's value, checked against D6.3: (value, offset after it).
-    A map comes back as a D6Map of its (key, value) pairs, an array as a list."""
+    """One core deterministic item, `depth` below the item a caller starts from: (value, offset after
+    it). It reads the structures Forestrie emits and requires deterministic, the receipt envelope, the
+    `vdp` map and the proofs (ADR-0066 D9, ADR-0072 D10), never a protected header's values (ADR-0075
+    D1). A map comes back as a D6Map of its (key, value) pairs, an array as a list."""
     if depth > NESTING_LIMIT:
         raise Refused("nesting_too_deep", f"an item at depth {depth}")
     major, aux, n, off = _d6_head(data, off)
@@ -2155,7 +2158,7 @@ def d6_item(data: bytes, off: int, depth: int):
         try:
             return raw.decode("utf-8"), off
         except UnicodeDecodeError:
-            raise Refused("invalid_utf8") from None
+            raise Refused("malformed", "text that is not valid UTF-8") from None
     if major == 4:
         items = []
         for _ in range(n):
@@ -2192,48 +2195,199 @@ def _d6_order(prev, key: bytes):
             raise Refused("key_order", f"{key.hex()} after {prev.hex()}")
 
 
-def is_label(k) -> bool:
-    return isinstance(k, str) or (isinstance(k, int) and not isinstance(k, (bool, Simple)))
+# --- ADR-0075: a receipt's protected header, the values of its labels stepped over ---------------
+
+class Text(bytes):
+    """A text string read from a receipt's protected header: its bytes, never decoded or checked as
+    UTF-8 (ADR-0075 D2, D3). A text label is compared by these bytes, and none equals an integer."""
+
+
+STEPPED_OVER = object()  # what the header holds for a label whose value the verifier does not read
+READ_LABELS = (LABEL_ALG, LABEL_CRIT, LABEL_VDS, LABEL_TREE_SIZE_2)
+
+
+def _wf_head(data: bytes, off: int):
+    """(major, additional information, argument, offset after the head) for any well-formed head
+    (RFC 8949 section 3): an argument of any width, as written, and None for an indefinite length or
+    a break. Reserved additional information (28 to 30), and 31 on an integer, a negative integer or
+    a tag, are malformed."""
+    if off >= len(data):
+        raise Refused("truncated")
+    major, aux = data[off] >> 5, data[off] & 0x1F
+    off += 1
+    if aux < 24:
+        return major, aux, aux, off
+    if aux in (24, 25, 26, 27):
+        width = 1 << (aux - 24)
+        if off + width > len(data):
+            raise Refused("truncated")
+        return major, aux, int.from_bytes(data[off:off + width], "big"), off + width
+    if aux == 31 and major in (2, 3, 4, 5, 7):
+        return major, aux, None, off
+    raise Refused("malformed", f"additional information {aux} on major type {major}")
+
+
+def _at_break(data: bytes, off: int) -> bool:
+    """Whether a break code comes next. A header that ends first is truncated."""
+    if off >= len(data):
+        raise Refused("truncated", "the header ends before a break")
+    return data[off] == 0xFF
+
+
+def _string_end(data: bytes, off: int, n: int) -> int:
+    if off + n > len(data):
+        raise Refused("truncated")
+    return off + n
+
+
+def step_over(data: bytes, off: int, depth: int = 0) -> int:
+    """ADR-0075 D1: step over one item `depth` below a label's value (the value is depth 0). It checks
+    only that the item is well formed (RFC 8949 section 3 and Appendix F) and nests at most
+    NESTING_LIMIT deep, and returns the offset after it. Lengths may be indefinite and heads longer
+    than they need. A float's form, a nested map's keys (D5) and the UTF-8 of text are not looked at.
+    An indefinite-length array or map counts as its definite form does, and the chunks of an
+    indefinite-length string are part of it, adding no depth. A break closes only the innermost item,
+    and only when that item is indefinite. A chunk's major type, and whether it is indefinite, are
+    checked from its first byte before its head is read, so a chunk of the wrong type is malformed
+    even when its head runs past the end of the header."""
+    if depth > NESTING_LIMIT:
+        raise Refused("nesting_too_deep", f"an item at depth {depth}")
+    major, aux, n, off = _wf_head(data, off)
+    if major == 7 and n is None:
+        raise Refused("malformed", "a break code that closes no indefinite-length item")
+    if major in (2, 3):
+        if n is not None:
+            return _string_end(data, off, n)
+        while not _at_break(data, off):
+            if data[off] >> 5 != major or data[off] & 0x1F == 31:
+                raise Refused("malformed", "a chunk that is not a definite-length string of its string's major type")
+            _, _, chunk_n, off = _wf_head(data, off)
+            off = _string_end(data, off, chunk_n)
+        return off + 1
+    if major in (4, 5):
+        if n is not None:
+            for _ in range(n * (2 if major == 5 else 1)):
+                off = step_over(data, off, depth + 1)
+            return off
+        items = 0
+        while not _at_break(data, off):
+            off = step_over(data, off, depth + 1)
+            items += 1
+        if major == 5 and items % 2:
+            raise Refused("malformed", "an indefinite-length map with a key and no value at its break")
+        return off + 1
+    if major == 6:
+        return step_over(data, off, depth + 1)
+    if major == 7 and aux == 24 and n < 32:
+        raise Refused("malformed", "a two-byte simple value below 32")
+    return off
+
+
+def read_value(data: bytes, off: int):
+    """ADR-0075 D3: a value the verifier reads, read by value whatever its encoding, once step_over
+    has found it well formed: (value, offset after it). An integer comes back as an int, a byte
+    string as bytes, a text string as Text, an array as a list, a map as a D6Map, a tag as Tagged, a
+    float as a float and any other simple value as a Simple. The type rules of the label decide the
+    rest."""
+    major, aux, n, off = _wf_head(data, off)
+    if major == 0:
+        return n, off
+    if major == 1:
+        return -1 - n, off
+    if major in (2, 3):
+        if n is None:
+            chunks = []
+            while data[off] != 0xFF:
+                _, _, chunk_n, off = _wf_head(data, off)
+                chunks.append(data[off:off + chunk_n])
+                off += chunk_n
+            raw, off = b"".join(chunks), off + 1
+        else:
+            raw, off = data[off:off + n], off + n
+        return (bytes(raw) if major == 2 else Text(raw)), off
+    if major in (4, 5):
+        items = []
+        while data[off] != 0xFF if n is None else len(items) < n * (2 if major == 5 else 1):
+            item, off = read_value(data, off)
+            items.append(item)
+        if n is None:
+            off += 1
+        return (items if major == 4 else D6Map(zip(items[::2], items[1::2]))), off
+    if major == 6:
+        content, off = read_value(data, off)
+        return Tagged((n, content)), off
+    if aux <= 24:
+        return Simple(n), off
+    return struct.unpack({25: ">e", 26: ">f", 27: ">d"}[aux], n.to_bytes(1 << (aux - 24), "big"))[0], off
+
+
+def _label(data: bytes, off: int):
+    """ADR-0075 D2: one label, its head in shortest form. An integer within int64, or a text string of
+    definite length, held as its bytes (indefinite_length otherwise). Any other major type is
+    label_type, decided before its head is read, so whatever that head holds. (label, offset after it)."""
+    if off < len(data) and data[off] >> 5 not in (0, 1, 3):
+        raise Refused("label_type", f"label of major type {data[off] >> 5}")
+    major, _, n, end = _d6_head(data, off)
+    if major in (0, 1):
+        label = n if major == 0 else -1 - n
+        if not INT64_MIN <= label <= INT64_MAX:
+            raise Refused("key_beyond_int64", str(label))
+        return label, end
+    return Text(data[end:_string_end(data, end, n)]), end + n
 
 
 def d6_protected_header(data: bytes) -> dict:
-    """D6.2: a deterministic map occupying the whole protected byte string, its labels integers
-    within int64 or text strings, in strictly increasing bytewise order; values checked by D6.3."""
-    major, _, n, off = _d6_head(data, 0)
-    if major != 5:
-        raise Refused("malformed", "the protected header is not a map")
+    """A receipt's protected header, under ADR-0072 D6 as ADR-0075 amends it. Its major type is checked
+    from its first byte before its head is read, so a header that is not a map is malformed, whatever
+    its head holds. A zero-length header, h'', is the empty map (RFC 9052 section 3), as a0 is, so it
+    fails as a0 does, for want of vds. The map head is definite and in shortest form, and the
+    map fills the protected byte string. The labels strictly increase in bytewise order, so none
+    repeats (D2). Each value is stepped over (D1). The value of a label in READ_LABELS is then read by
+    value (D3); any other label holds STEPPED_OVER."""
+    if not data:
+        return {}
+    if data[0] >> 5 != 5:
+        raise Refused("malformed", f"the protected header is major type {data[0] >> 5}, not a map")
+    _, _, n, off = _d6_head(data, 0)
     labels, prev = {}, None
     for _ in range(n):
         start = off
-        k, off = d6_item(data, off, 0)
-        if not is_label(k):
-            raise Refused("label_type", f"label {data[start:off].hex()}")
-        if isinstance(k, int) and not INT64_MIN <= k <= INT64_MAX:
-            raise Refused("key_beyond_int64", str(k))
+        label, off = _label(data, off)
         _d6_order(prev, data[start:off])
         prev = data[start:off]
-        labels[k], off = d6_item(data, off, 0)
+        value_at, off = off, step_over(data, off)
+        labels[label] = read_value(data, value_at)[0] if label in READ_LABELS else STEPPED_OVER
     if off != len(data):
         raise Refused("trailing_bytes")
     return labels
 
 
+def is_int_label(x) -> bool:
+    return isinstance(x, int) and not isinstance(x, (bool, Simple))
+
+
 def check_crit(header: dict, implemented) -> None:
-    """D6.4: crit, when present, is a non-empty array of labels present in the header, all implemented."""
+    """D6.4, as ADR-0075 D3 reads it. crit, when present, is a non-empty array, of definite or
+    indefinite length, each of whose integer labels is present in the header (crit_invalid
+    otherwise). Only then is support checked: every label it lists is implemented (crit_unsupported
+    otherwise). A text string names a label no Forestrie verifier implements, so it is unsupported,
+    and it is never compared with the header's labels."""
     if LABEL_CRIT not in header:
         return
     crit = header[LABEL_CRIT]
-    if not (isinstance(crit, list) and crit and all(is_label(x) and x in header for x in crit)):
+    if not (isinstance(crit, list) and crit
+            and all(isinstance(x, Text) or (is_int_label(x) and x in header) for x in crit)):
         raise Refused("crit_invalid")
-    if any(x not in implemented for x in crit):
+    if any(isinstance(x, Text) or x not in implemented for x in crit):
         raise Refused("crit_unsupported")
 
 
 def check_vds(header: dict, trusted) -> None:
     """D7: vds is required. A verifier without a trusted value requires a supported one; one with a
-    trusted value requires equality with it."""
+    trusted value requires equality with it. A vds that is absent or not an unsigned integer, a
+    negative integer included, is unsupported either way (spec section 1.2, item 5)."""
     vds = header.get(LABEL_VDS)
-    if not (isinstance(vds, int) and not isinstance(vds, Simple)) or (trusted is None and vds != VDS_MMR_SHA256):
+    if not (is_int_label(vds) and vds >= 0) or (trusted is None and vds != VDS_MMR_SHA256):
         raise Refused("vds_unsupported", repr(vds))
     if trusted is not None and vds != trusted:
         raise Refused("vds_mismatch", f"{vds}, trusted {trusted}")
@@ -2241,8 +2395,8 @@ def check_vds(header: dict, trusted) -> None:
 
 def consistency_header_verdict(data: bytes, trusted=VDS_MMR_SHA256) -> dict:
     """What a verifier of receipts of consistency, holding the trusted vds 3 (None when it works from
-    the empty tree and holds none), makes of a protected header: decode (D6), vds (D7), crit (D6.4)
-    with labels 1, 395 and -65933 implemented, then read tree-size-2."""
+    the empty tree and holds none), makes of a protected header: decode (D6 as ADR-0075 amends it),
+    vds (D7), crit (D6.4) with labels 1, 395 and -65933 implemented, then read tree-size-2."""
     try:
         header = d6_protected_header(data)
         check_vds(header, trusted)
@@ -2443,8 +2597,8 @@ def _pairs_dict(pairs) -> dict:
 
 
 def receipt_parts(data: bytes) -> dict:
-    """A receipt: a tag-18 COSE_Sign1 whose protected header is D6 deterministic. Its other
-    elements are read with the same strict decoder, as every receipt here is written."""
+    """A receipt: a tag-18 COSE_Sign1 whose protected header is read under D6 as ADR-0075 amends it.
+    Its other elements are read with the strict decoder, d6_item, as every receipt here is written."""
     try:
         major, _, n, off = _d6_head(data, 0)
         if major != 6 or n != 18:
@@ -2519,7 +2673,9 @@ def verify_inclusion(receipt: bytes, entry_digest: bytes, sealer) -> dict:
     idtimestamp = read_ts_leaf_data(ts_leaf_data)
     peak = included_root(index, leaf_value(index, ts_leaf_data, entry_digest), path)
     refuse_high_s(parts["signature"])
-    if parts["protected"].get(LABEL_ALG) != ES256_ALG or not es256_verify(
+    # alg is an integer (ADR-0075 D3): a float equal to -7, such as f9 c700, is not ES256.
+    alg = parts["protected"].get(LABEL_ALG)
+    if not is_int_label(alg) or alg != ES256_ALG or not es256_verify(
             sealer, sig_structure(parts["protected_bytes"], peak), parts["signature"]):
         raise Refused("signature_invalid")
     return {"index": index, "idtimestamp": idtimestamp, "peak": peak}
@@ -2695,8 +2851,9 @@ def check_known_answers() -> int:
 
 def check_kat39() -> int:
     """KAT-39 is the working group's tree (its nodes are the known answers' MMR(39)), every
-    protected-header row carries the verdict D6 and D7 give it, and every signed receipt's protected
-    header is accepted, except a receipt negative whose expected reason is the header's own."""
+    protected-header row carries the verdict D6 (as ADR-0075 amends it) and D7 give it, and every
+    signed receipt's protected header is accepted, except a receipt negative whose expected reason
+    is the header's own."""
     name = "checkpoint-receipt-kat39.json"
     kat, ka, bad = load(name), load("mmr-profile-01-known-answers.json"), 0
     tree = kat["tree"]
@@ -2877,6 +3034,14 @@ def _set(item, **fields):
     item.update(fields)
 
 
+ACCEPT_SIZE_8 = {"result": "accept", "tree_size_2": 8}
+
+
+def _header_verdict(name: str, expect: dict):
+    """Give a KAT-39 protected_headers row the verdict a verifier without one of ADR-0075's checks gives."""
+    return lambda v: _set(_named(v["protected_headers"], name), expect=expect)
+
+
 def _interior_peak_with_ts_leaf_data(v):
     """Give the receipt of interior peak 6 a ts-leaf-data (a leaf's idtimestamp record) in its proof,
     in the peak receipts and in the checkpoint that carries them. The signature is over the peak, so
@@ -2933,11 +3098,94 @@ SELF_TEST_MUTATIONS = [
     ("mmr-profile-01.json", "a statement signature that does not verify, its digest recomputed", _resigned_statement),
     ("mmr-profile-01.json", "a leaf's entry-digest",
      lambda v: _set(v["log"]["entries"][1], entry_digest_hex=_flip(v["log"]["entries"][1]["entry_digest_hex"]))),
+    ("mmr-profile-01.json", "an alg of -7.0 as a half float accepted as ES256",
+     lambda v: _set(_named(v["inclusion_receipts"], "reject/alg-half-float"),
+                    expect=_named(v["inclusion_receipts"], "accept/statement-at-3")["expect"])),
+    ("mmr-profile-01.json", "an alg of -7 with a 1-byte argument refused, as if alg were matched by its bytes",
+     lambda v: _set(_named(v["inclusion_receipts"], "accept/alg-1-byte-arg"),
+                    expect={"result": "reject", "reason": "signature_invalid"})),
     ("mmr-profile-01.json", "a receipt refusal's reason",
      lambda v: _set(_named(v["inclusion_receipts"], "reject/attached-payload"), expect={"result": "reject", "reason": "signature_invalid"})),
     ("checkpoint-receipt-kat39.json", "a vds negative whose header lost its defect",
      lambda v: _set(_named(v["receipt_negatives"], "reject/vds-2"),
                     protected_header_hex=v["receipts"][0]["protected_header_hex"])),
+    ("checkpoint-receipt-kat39.json", "a break code with nothing open accepted",
+     _header_verdict("reject/break-under-unread-label", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a break inside a definite-length array accepted",
+     _header_verdict("reject/break-in-definite-array", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a break that is a tag's content closing the indefinite-length array around the tag",
+     _header_verdict("reject/break-in-tag-in-indefinite-array", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "an indefinite-length map with a key and no value at its break accepted",
+     _header_verdict("reject/indefinite-map-odd-at-break", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a text chunk in an indefinite-length byte string accepted",
+     _header_verdict("reject/indefinite-bstr-text-chunk", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "an indefinite-length chunk accepted",
+     _header_verdict("reject/indefinite-bstr-indefinite-chunk", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a chunk's head read before its type, so a wrong-type chunk cut off is truncated",
+     _header_verdict("reject/indefinite-bstr-truncated-uint-chunk", {"result": "reject", "reason": "truncated"})),
+    ("checkpoint-receipt-kat39.json", "additional information 31 on an integer accepted",
+     _header_verdict("reject/uint-additional-info-31", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "additional information 31 on a tag accepted",
+     _header_verdict("reject/tag-additional-info-31", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "additional information 31 on a negative integer accepted",
+     _header_verdict("reject/nint-additional-info-31", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "reserved additional information under an unread label accepted",
+     _header_verdict("reject/uint-additional-info-28", ACCEPT_SIZE_8)),
+    *[("checkpoint-receipt-kat39.json", f"reserved additional information on a {kind} head accepted",
+       _header_verdict(f"reject/{kind}-additional-info-28", ACCEPT_SIZE_8))
+      for kind in ("nint", "bstr", "tstr", "array", "map", "tag")],
+    ("checkpoint-receipt-kat39.json", "a byte-string chunk in an indefinite-length text string accepted",
+     _header_verdict("reject/indefinite-tstr-bstr-chunk", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a header that ends before a break accepted",
+     _header_verdict("reject/truncated-before-break", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "seventeen indefinite-length arrays accepted",
+     _header_verdict("reject/depth-17-indefinite-arrays", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "seventeen indefinite-length maps accepted, their items counted at the map's depth",
+     _header_verdict("reject/depth-17-indefinite-maps", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "sixteen indefinite-length maps refused, their items counted two deeper than the map",
+     _header_verdict("skip/depth-16-indefinite-maps", {"result": "reject", "reason": "nesting_too_deep"})),
+    ("checkpoint-receipt-kat39.json", "an empty indefinite-length array at depth 16 refused, as if it held an item at depth 17",
+     _header_verdict("skip/depth-16-empty-indefinite-array", {"result": "reject", "reason": "nesting_too_deep"})),
+    ("checkpoint-receipt-kat39.json", "an empty indefinite-length map at depth 16 refused, as if it held an item at depth 17",
+     _header_verdict("skip/depth-16-empty-indefinite-map", {"result": "reject", "reason": "nesting_too_deep"})),
+    ("checkpoint-receipt-kat39.json", "crit read under its type rules before its value is stepped over, so its depth is never checked",
+     _header_verdict("reject/crit-depth-17-arrays", {"result": "reject", "reason": "crit_invalid"})),
+    ("checkpoint-receipt-kat39.json", "an indefinite-length text label accepted",
+     _header_verdict("reject/indefinite-text-label", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a text label whose length is not in shortest form accepted, so one text label can repeat",
+     _header_verdict("reject/text-label-length-not-shortest", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a negative label read by value, so tree-size-2's label can repeat",
+     _header_verdict("reject/negative-label-not-shortest", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "an indefinite-length array label refused for its head, not its type",
+     _header_verdict("reject/indefinite-array-label", {"result": "reject", "reason": "indefinite_length"})),
+    ("checkpoint-receipt-kat39.json", "a break where a label goes refused for its head, not its type",
+     _header_verdict("reject/break-as-label", {"result": "reject", "reason": "malformed"})),
+    ("checkpoint-receipt-kat39.json", "a header that is an indefinite-length array refused for its head, not its type",
+     _header_verdict("reject/header-indefinite-array", {"result": "reject", "reason": "indefinite_length"})),
+    ("checkpoint-receipt-kat39.json", "a header that is an array with a non-shortest head refused for its head, not its type",
+     _header_verdict("reject/header-array-head-not-shortest", {"result": "reject", "reason": "shortest_form"})),
+    ("checkpoint-receipt-kat39.json", "a text string in crit compared with the header's labels",
+     _header_verdict("reject/crit-lists-text-label", {"result": "reject", "reason": "crit_invalid"})),
+    ("checkpoint-receipt-kat39.json", "a byte string in crit taken for a text string, so unsupported",
+     _header_verdict("reject/crit-lists-byte-string", {"result": "reject", "reason": "crit_unsupported"})),
+    ("checkpoint-receipt-kat39.json", "crit's support checked before the presence of its labels",
+     _header_verdict("reject/crit-lists-absent-unimplemented-label", {"result": "reject", "reason": "crit_unsupported"})),
+    ("checkpoint-receipt-kat39.json", "crit refused as unsupported at its first text string, before an absent label",
+     _header_verdict("reject/crit-lists-text-and-absent-label", {"result": "reject", "reason": "crit_unsupported"})),
+    ("checkpoint-receipt-kat39.json", "crit checked label by label, so an unimplemented label refused before a later absent one",
+     _header_verdict("reject/crit-lists-unimplemented-then-absent-label", {"result": "reject", "reason": "crit_unsupported"})),
+    ("checkpoint-receipt-kat39.json", "a non-shortest integer in crit matched with the header's labels by its bytes",
+     _header_verdict("crit/non-shortest-label", {"result": "reject", "reason": "crit_invalid"})),
+    ("checkpoint-receipt-kat39.json", "an empty indefinite-length crit accepted, its emptiness judged from its head",
+     _header_verdict("reject/crit-empty-indefinite", ACCEPT_SIZE_8)),
+    ("checkpoint-receipt-kat39.json", "a crit whose array head is not in shortest form refused",
+     _header_verdict("crit/non-shortest-array-head", {"result": "reject", "reason": "shortest_form"})),
+    ("checkpoint-receipt-kat39.json", "a zero-length protected header refused as truncated, not read as the empty map",
+     _header_verdict("reject/header-empty-bstr", {"result": "reject", "reason": "truncated"})),
+    ("checkpoint-receipt-kat39.json", "a negative vds compared with the trusted value, as if it were an unsigned integer",
+     _header_verdict("reject/vds-negative", {"result": "reject", "reason": "vds_mismatch"})),
+    ("checkpoint-receipt-kat39.json", "a non-shortest alg refused",
+     _header_verdict("read/alg-1-byte-arg", {"result": "reject", "reason": "shortest_form"})),
     ("erc7710-statements.json", "a delegation signature byte",
      lambda v: _set(_named(v["delegations"], "D_AB"), signature_hex=_flip(_named(v["delegations"], "D_AB")["signature_hex"], 10))),
     ("erc7710-statements.json", "a caveat's terms",
@@ -3093,7 +3341,9 @@ SELF_TEST_MUTATIONS = [
 
 
 def self_test() -> int:
-    """Run the checks on mutated copies of the delegated-spend fixtures; each must fail."""
+    """Run the checks on mutated copies of the fixtures; each must fail. Each check must first pass its
+    fixture unmutated, so a check that is removed, or that reports a problem whatever it is given,
+    fails the self-test rather than being counted as catching every mutation."""
     import contextlib
     import copy
     import io
@@ -3101,6 +3351,16 @@ def self_test() -> int:
     checks = {"erc7710-statements.json": check_delegated_spend_statements, "payment-nonce.json": check_payment_nonce,
               "erc7710-leaf-salt-v1.json": check_leaf_salt, "mmr-profile-01.json": check_mmr_profile_01,
               "checkpoint-receipt-kat39.json": check_kat39}
+    broken = 0
+    for name, check in checks.items():
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                baseline = check()
+        except (ValueError, KeyError, IndexError, TypeError, StopIteration):
+            baseline = 1
+        if baseline:
+            print(f"self-test: {name}: the unmutated fixture fails its check, so no mutation can be told apart")
+            broken += 1
     missed = 0
     for name, what, mutate in SELF_TEST_MUTATIONS:
         fixture = copy.deepcopy(load(name))
@@ -3116,9 +3376,9 @@ def self_test() -> int:
         if not found:
             print(f"self-test: {name}: {what}: the checker reported nothing")
             missed += 1
-    print(f"{'FAIL' if missed else 'OK'}: self-test, {len(SELF_TEST_MUTATIONS) - missed} of "
-          f"{len(SELF_TEST_MUTATIONS)} mutations caught")
-    return 1 if missed else 0
+    print(f"{'FAIL' if missed or broken else 'OK'}: self-test, {len(checks) - broken} of {len(checks)} fixtures "
+          f"pass unmutated, {len(SELF_TEST_MUTATIONS) - missed} of {len(SELF_TEST_MUTATIONS)} mutations caught")
+    return 1 if missed or broken else 0
 
 
 def main() -> int:

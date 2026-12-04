@@ -17,7 +17,7 @@ receipts go on verifying ([Golden grant receipt](#golden-grant-receipt)).
 | Cross-language fixtures | `fixtures/leaf_vectors.json`, `fixtures/grant_vectors.json`, `fixtures/grant_vectors_negative.json` | the -01 grant leaf and the grant wire format |
 | Draft -01 known answers | `fixtures/mmr-profile-01-known-answers.json` | the working group's MMR(39), inclusion and consistency proofs, and the sizes the fold cannot tell apart, computed with -01 leaves |
 | MMR profile -01 | `fixtures/mmr-profile-01.json` | leaf values, ts-leaf-data, entry-digests and the strict statement envelope, peak receipts, receipts of inclusion and their refusals, the 62 bound, and receipts at 394 |
-| Checkpoint receipt KAT-39 | `fixtures/checkpoint-receipt-kat39.json`, described in [checkpoint-receipt-format.md](checkpoint-receipt-format.md) | the working group's tree, the consistency fold, the rejected proof shapes, the protected-header classes of ADR-0072 D6 and D7 (110 rows), and signed receipts of consistency under both algorithms (11 receipts, 8 refused receipts, 3 chains) |
+| Checkpoint receipt KAT-39 | `fixtures/checkpoint-receipt-kat39.json`, described in [checkpoint-receipt-format.md](checkpoint-receipt-format.md) | the working group's tree, the consistency fold, the rejected proof shapes, the protected-header classes of ADR-0072 D6, as [ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md) amends it, and D7 (161 rows), and signed receipts of consistency under both algorithms (11 receipts, 8 refused receipts, 3 chains) |
 | Golden grant receipt | `golden/grant-genesis.cbor`, `golden/grant-receipt.cbor`, `golden/manifest.json` | a complete offline verification from a forest genesis document to a sealed grant |
 | Burial bundle | `golden/burial/sth-000{0,1,2,3}.cbor`, `golden/burial/burial-receipt.cbor`, `golden/burial/manifest.json` | a retained checkpoint chain and a receipt whose peak the log has since buried |
 | Delegate-key voucher | `fixtures/delegate-key-voucher.json` | the registrar voucher's claims map, including claim 4 (`notAfter`), and its expiry rule |
@@ -144,7 +144,7 @@ error type.
 | `incomplete_tree_size` | `inclusion_paths` | the tree size is not a complete MMR size (D10.6) |
 | `vds_unsupported` | `inclusion_receipts` | `vds` absent, or not 3 (D7) |
 | `receipt_malformed` | `inclusion_receipts` | an attached payload, or one that is not nil (D10.2), no inclusion proof, 396 absent included, or more than one (D10.3), the -00 `{1, 2}` map form (D10.1), a path that is not an array, as the empty map `a0` written for an empty path is not, a path element that is not 32 bytes, ts-leaf-data, whatever its shape, on an interior-node proof, whose index has height above 0 (D10.1), or a present but empty ts-leaf-data (`h''`) at any index, which is never encoded (-01 §5) |
-| `signature_invalid` | `inclusion_receipts`, `transparent_statements` | the signature does not verify over the peak the proof and the entry imply, as with tampered ts-leaf-data or another entry; or a Forestrie-Grant's owner signature does not verify over its payload |
+| `signature_invalid` | `inclusion_receipts`, `transparent_statements` | the signature does not verify over the peak the proof and the entry imply, as with tampered ts-leaf-data or another entry; the protected `alg` is not the integer -7 of ES256, as -7.0 written as a half float is not (`reject/alg-half-float`, ADR-0075 D3), though -7 written with a 1-byte argument (`38 06`) is, read by value (`accept/alg-1-byte-arg`); or a Forestrie-Grant's owner signature does not verify over its payload |
 | `signature_malleable` | `inclusion_receipts`, `transparent_statements` | a receipt carrying the high-s twin (`s` > n/2) of its ES256 signature: it verifies as ECDSA and is refused, so a relayer cannot append a receipt's twin to change how many receipts verify ([ADR-0045](../adr/adr-0045-receipt-verify-offline-contract.md#amendment--2026-11-10-low-s-on-ks256), amendment of 2026-11-10; [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md#4-the-inclusion-receipt) §4, layer A: the paragraph that requires a receipt's ES256 signature to be low-s). A Forestrie-Grant's owner signature has no low-s rule: the grant's leaf binds its fields, not that signature, so its twin is accepted (`accept/grant-owner-signature-high-s`) |
 | `receipt_count` | `transparent_statements` | a Forestrie-Grant that does not carry exactly one receipt; any other transparent statement on which no receipt, or more than one, verifies under the trust root ([ADR-0073](../adr/adr-0073-receipts-at-394-count-and-selection.md)) |
 | `grant_payload_mismatch` | `transparent_statements` | a Forestrie-Grant whose `-65538` fields do not hash to its signed payload, or are absent, not a byte string (an array of integers is not one) or not deterministic CBOR, or are not at their fixed widths (keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned integers: [grant-and-leaf-format.md](grant-and-leaf-format.md) section 6); the fields sit in the unsigned header and carry log authority, so a verifier recomputes the inner hash from them (D3), and checks their widths first because a field one byte off its width can still concatenate to the signed preimage (`reject/grant-owner-log-id-31-bytes`, `reject/grant-flags-9-bytes`, `reject/grant-flags-7-bytes`) |
@@ -180,10 +180,11 @@ but decides nothing.
 | `reject/statement-minted-two-receipts` | an artifact a Forestrie registration service minted (`minted: true`), with the Forestrie receipt and another service's: exactly one verifies, which a third-party statement would accept, but a minted artifact carries exactly one receipt |
 | `reject/grant-two-receipts` | a Forestrie-Grant with a second receipt beside its own |
 
-Protected-header conformance (D6 and D7: bytewise order, text-string
-labels, the deep skip at nesting depth 16 and 17, `crit` and `vds`) is
-pinned once, by KAT-39's `protected_headers` rows. Receipts of inclusion
-apply the same rules.
+Protected-header conformance (D6, as ADR-0075 amends it, and D7: a strict
+map and labels in bytewise order, text-string labels, the step over an
+unread label's value, indefinite lengths included, at nesting depth 16 and
+17, values read by value, `crit` and `vds`) is pinned once, by KAT-39's
+`protected_headers` rows. Receipts of inclusion apply the same rules.
 
 ## Golden grant receipt
 
@@ -539,8 +540,9 @@ in the file has such labels, so no other vector depends on the order.
 
 `scripts/check-vectors.py` recomputes every hash, digest, signer and leaf,
 decodes every statement strictly, and runs the audit on each case's bytes.
-`--self-test` mutates the delegated-spend fixtures in memory and fails
-unless the checks catch every mutation.
+`--self-test` requires each check to pass its fixture unmutated, then
+mutates the fixtures in memory and fails unless the checks catch every
+mutation.
 
 ## Payment nonce
 
@@ -597,7 +599,7 @@ KAT-39 copies, at each repository's `main`:
 | forestrie-cli | none | – | – |
 
 Each library moves its copy to the -01 file, whose SHA-256 is
-`15349461481d2318e8a8c2f8200cdeca99a0fcac14da3a66af9a36b636bda31e` (its
+`01214f3905bf7106efd0f9921b04613f99734fcd35a5cc2194da24c241d73436` (its
 `SHA256SUMS` entry), together with the -01 sets it adopts.
 
 ## Running the checks

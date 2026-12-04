@@ -10,6 +10,8 @@ working group's known answers,
 before emitting).
 **Decision:** [ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md)
 (draft -01 leaves, D6 core deterministic headers, D7 `vds`);
+[ADR-0075](../adr/adr-0075-receipt-header-values-are-stepped-over.md)
+(the values of a header's labels stepped over, amending D6);
 [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md) (signed
 `tree-size-2`, verification MUSTs D5, D9 as ADR-0072 D6 amends it);
 [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md) §1.3.
@@ -44,7 +46,7 @@ throughout the file; `complete_mmr_indices` gives the mapping once.
 |---|---|---|
 | `consistency_pairs` | 231: every ordered pair of complete sizes (210) plus the 21 pairs from the empty origin | run the size-driven fold on `(tree_size_1, tree_size_2, accumulator_from, paths)`; expect `roots_hex`, `right_peak_count`; `roots + right_peaks` must equal `accumulator_to_hex` and the tree's accumulator for `tree_size_2` |
 | `consistency_negatives` | 8 | the fold, or the check around it, must reject; `expect.class` names the reason (below). `base_mismatch` carries `trusted_tree_size_1`, the verifier's own origin, which the proof's `tree_size_1` does not match |
-| `protected_headers` | 110 | decode the protected-header map bytes under ADR-0072 D6, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, then every label it lists present, then every listed label implemented), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
+| `protected_headers` | 161 | decode the protected-header map bytes under ADR-0072 D6 as ADR-0075 amends it, compare `vds` with the trusted value 3 (D7), read `crit` with labels 1, 395 and -65933 implemented (`crit` must be a non-empty array, definite or indefinite, of labels (integers or text strings; anything else is `crit_invalid`), then every integer label it lists present, then every listed label implemented; a text string is unsupported and never compared), then read `tree-size-2`: `accept` with the given size, `absent` (well-formed, label missing), or `reject` with `expect.reason` (below). Each reject row has one defect |
 | `keys` | 2 | fixed test keys: ES256 private scalar `c1f1…f1`, KS256 private key = Anvil account 0 (`0xf39F…2266`) |
 | `receipts` | 11 | five pairs under both algorithms, and `es256/7-to-8-bare-proof`, the 7→8 ES256 receipt with the bare proof form: rebuild the detached payload from the tree, the `Sig_structure`, the digest; verify `signature_hex` under the key; decode `receipt_cbor_hex` and verify it end to end from the trusted origin `(tree_size_1, accumulator)` |
 | `receipt_negatives` | 8 | must reject: signed size ≠ declared, the signed-size replay (genuine 7→8 receipt with the proof re-declared 7→10; the fold accepts either target, only the signed size distinguishes them), signed size absent, `vds` 2 over 7→8, `vds` 2 from the empty tree, `vds` absent, payload hashed instead of raw, ES256 high-s |
@@ -58,13 +60,20 @@ own error type:
   `root_mismatch`, `right_peak_count_mismatch`, `base_mismatch`.
 - `protected_headers.expect.reason`: `shortest_form`, `key_order`,
   `duplicate_key`, `trailing_bytes`, `truncated`, `key_beyond_int64`,
-  `label_type` (a label neither an integer nor a text string),
-  `invalid_utf8`, `size_not_uint`, `indefinite_length`, `malformed`,
+  `label_type` (a label neither an integer nor a text string, whatever
+  its head: `reject/indefinite-array-label`, `reject/break-as-label`),
+  `size_not_uint`, `indefinite_length` (the header's map or a text label of
+  indefinite length), `malformed` (anything that is not well-formed CBOR,
+  and a header that is not a map, whatever its head:
+  `reject/header-indefinite-array`, `reject/header-array-head-not-shortest`),
   `nesting_too_deep`, `crit_invalid` (`crit` not a non-empty array of
-  labels present in the header), `crit_unsupported` (`crit` lists a label
-  the verifier does not implement), `vds_unsupported` (`vds` absent or not
-  an integer, or not 3 where the verifier holds no trusted value),
-  `vds_mismatch` (`vds` other than the trusted 3).
+  labels whose integer labels are present in the header),
+  `crit_unsupported` (`crit` lists a label the verifier does not
+  implement, or a text string), `vds_unsupported` (`vds` absent or not
+  an unsigned integer, a negative integer included:
+  `reject/vds-negative`; or not 3 where the verifier holds no trusted
+  value), `vds_mismatch` (an unsigned integer `vds` other than the
+  trusted 3).
 - `receipt_negatives.expect.reason`: `signed_size_mismatch`,
   `signed_size_missing`, `vds_mismatch`, `vds_unsupported`,
   `signature_invalid`, `signature_malleable`.
@@ -112,8 +121,11 @@ protected header signs.
 ## Header-class notes
 
 Rows are named `class/detail` and the names are stable across languages.
-They follow ADR-0072 D6, which supersedes the length-first exception of
-[ADR-0068](../adr/retired/adr-0068-checkpoint-envelope-canonicalisation-exception.md):
+The class names the verdict: `canonical/`, `skip/`, `read/` and `crit/`
+rows are accepted, `absent/` rows lack `tree-size-2`, and `reject/` rows
+are refused. They follow ADR-0072 D6 as ADR-0075 amends it. D6
+superseded the length-first exception of
+[ADR-0068](../adr/retired/adr-0068-checkpoint-envelope-canonicalisation-exception.md).
 
 - **Order is bytewise.** `skip/two-unread-labels-bytewise-order` sorts
   `1, 24, 395, -1, -65933` (`01`, `1818`, `19018b`, `20`, `3a…`): `-1`
@@ -122,18 +134,56 @@ They follow ADR-0072 D6, which supersedes the length-first exception of
   fail `key_order`. `skip/text-string-label` places `"a"` (`6161`) after
   every integer label; the same label in its length-first place fails.
   Text labels sort bytewise among themselves too
-  (`skip/two-text-labels-in-order`), and fail out of order, twice or as
-  invalid UTF-8 (`reject/text-labels-out-of-order`,
-  `reject/duplicate-text-label`, `reject/text-label-invalid-utf8`).
-- **An unread label carries any type.** The `skip/*` rows hold integers,
-  strings, every simple value, shortest floats, arrays, maps and tags,
-  including a bignum whose content is checked as a byte string only.
-  Every item below the label is checked: shortest heads, definite lengths,
-  bytewise keys, valid UTF-8, shortest floats with NaN only as `f9 7e00`
-  (the `reject/nested-*` and `reject/mt7-*` rows). Every head is shortest,
-  the header's own map count included, and no string is indefinite
-  (`reject/*-not-shortest`, `reject/indefinite-bstr`,
-  `reject/indefinite-tstr`).
+  (`skip/two-text-labels-in-order`), and fail out of order, twice or of
+  indefinite length (`reject/text-labels-out-of-order`,
+  `reject/duplicate-text-label`, `reject/indefinite-text-label`). A text
+  label is compared by its bytes, never checked as UTF-8
+  (`skip/text-label-invalid-utf8`).
+- **The map and its labels stay strict.** The type of the header and of
+  each label is checked from its first byte, before its head is read. A
+  header that is not a map is `malformed`, and a label that is neither an
+  integer nor a text string is `label_type`, whatever the head holds
+  (`reject/header-indefinite-array`, `reject/header-array-head-not-shortest`,
+  `reject/indefinite-array-label`, `reject/break-as-label`). A
+  zero-length header, `h''`, is the empty map, so it fails as `a0` does,
+  with `vds_unsupported` (`reject/header-empty-bstr`,
+  `reject/header-empty-map`). The header's own map head is definite and
+  shortest (`reject/indefinite-map`,
+  `reject/header-map-count-not-shortest`), and so is every label, an
+  unsigned integer (`reject/non-shortest-key`), a negative integer
+  (`reject/negative-label-not-shortest`), though `alg`'s negative value
+  is read by value, or a text string's length
+  (`reject/text-label-length-not-shortest`). Without that, one label
+  could appear twice, its encodings in increasing bytewise order: text
+  `6161` and `780161`, or `tree-size-2`'s `3a0001018c` and
+  `3b000000000001018c`.
+- **An unread label's value is stepped over.** The `skip/*` rows hold
+  integers, strings, every simple value, floats, arrays, maps and tags,
+  including a bignum whose content is stepped over as a byte string.
+  Nothing inside the value is checked but well-formedness and depth: not
+  the length of a head (`skip/*-not-shortest`,
+  `skip/nested-non-shortest-int`), not definite lengths
+  (`skip/indefinite-*`, `skip/nested-indefinite-array`), not a float's form
+  or a NaN's (`skip/mt7-single-float-1.0`, `skip/mt7-double-nan` and the
+  other float rows), not a nested map's
+  key order or a repeated key (`skip/nested-map-key-order`,
+  `skip/nested-duplicate-key`, `skip/cwt-claims-keys-out-of-order`), and
+  not UTF-8 (`skip/nested-invalid-utf8`,
+  `skip/invalid-utf8-under-unread-label`).
+- **A value is well formed.** Under an unread label, a break code that
+  closes nothing (`reject/break-under-unread-label`;
+  `reject/break-in-definite-array`, inside a definite-length array within
+  an indefinite one; and `reject/break-in-tag-in-indefinite-array`, a
+  tag's content within an indefinite-length array), an indefinite-length
+  map with a key and no value at its break, a chunk of the wrong type (in
+  a byte string or a text string) or of indefinite length, judged from
+  its first byte before its head is read, so even when that head runs past
+  the end of the header (`reject/indefinite-bstr-truncated-uint-chunk`), additional
+  information 31 on an unsigned or negative integer or a tag, reserved
+  additional information on any major type (`reject/*-additional-info-28`
+  for major types 0 to 6, `reject/mt7-additional-info-28` under
+  `tree-size-2`), and a two-byte simple value below 32 are `malformed`. A header that ends before a break is `truncated`
+  (`reject/truncated-before-break`).
 - **Label rules bind labels only.** D6.2's int64 bound and its
   integer-or-text-string type apply to the header's own labels. Below an
   unread label an integer beyond int64, or a map key of any type, is
@@ -143,12 +193,41 @@ They follow ADR-0072 D6, which supersedes the length-first exception of
 - **Nesting stops at 16.** The label's value is depth 0. The `depth-16`
   rows put the deepest item at depth 16 and pass; `skip/depth-16-empty-array`
   ends in an empty array at depth 16, which holds nothing deeper. The
-  `depth-17` rows fail `nesting_too_deep`.
-- **`crit` and `vds` are read.** `crit/lists-vds` passes; the
-  `reject/crit-*` and `reject/vds-*` rows fail with the reasons above. A
-  value read there is an integer, never a float or a tag equal to one
-  (`reject/vds-half-float-3`, `reject/vds-tagged`,
-  `reject/crit-lists-float-label`).
+  `depth-17` rows fail `nesting_too_deep`. Indefinite-length arrays and
+  maps count as definite ones do (`skip/depth-16-indefinite-arrays`,
+  `reject/depth-17-indefinite-arrays`, `skip/depth-16-indefinite-maps`,
+  `reject/depth-17-indefinite-maps`), and the chunks of an
+  indefinite-length string add no depth (`skip/depth-16-indefinite-bstr`).
+  So an empty indefinite-length array or map at depth 16 passes, as an
+  empty definite one does, though its head comes before the break that
+  shows it empty (`skip/depth-16-empty-indefinite-array`,
+  `skip/depth-16-empty-indefinite-map`). A value the verifier reads is
+  stepped over first too, so its depth is checked before its type rules:
+  `reject/crit-depth-17-arrays` is `nesting_too_deep`, not
+  `crit_invalid`.
+- **`crit`, `vds` and `tree-size-2` are read by value.** `crit/lists-vds`
+  passes; the `reject/crit-*` and `reject/vds-*` rows fail with the reasons
+  above. A value read there is an integer, never a float or a tag equal to
+  one (`reject/vds-half-float-3`, `reject/vds-tagged`,
+  `reject/crit-lists-float-label`), but its head need not be in shortest
+  form (`read/*`, `alg` among them). That holds for a label inside `crit`
+  too: it matches the header's label by value, not by its bytes
+  (`crit/non-shortest-label`), and for `crit`'s own array head
+  (`crit/non-shortest-array-head`, `98 01`). `crit` may be an
+  indefinite-length array (`crit/indefinite-array-lists-vds`), and is
+  then still refused when empty, though its head carries no count
+  (`reject/crit-empty-indefinite`, `9f ff`). A text string in `crit` is
+  `crit_unsupported` without being compared with the header's labels, so
+  its absence from the header does not make `crit` invalid
+  (`reject/crit-lists-text-label`). A byte string is not a label, so in
+  `crit` it is `crit_invalid` (`reject/crit-lists-byte-string`). Presence
+  comes before support: an
+  absent integer label makes `crit` invalid even when it is also not
+  implemented (`reject/crit-lists-absent-unimplemented-label`), when a
+  text string precedes it (`reject/crit-lists-text-and-absent-label`), or
+  when a present but unimplemented label precedes it, since presence is
+  checked over the whole of `crit`, not label by label
+  (`reject/crit-lists-unimplemented-then-absent-label`).
 
 ## Regenerating
 
@@ -164,6 +243,7 @@ are randomised, so a rerun gives different, equally valid ES256 rows in
 reproduces. Then update `SHA256SUMS` and every vendored copy, as
 [README.md](README.md#vendored-copies) lists.
 `scripts/check-vectors.py` checks the tree against the known answers,
-every `protected_headers` verdict against its own D6 decoder, and that
+every `protected_headers` verdict against its own decoder of D6 as
+ADR-0075 amends it, and that
 every signed receipt's protected header is accepted, except a
 `receipt_negatives` row whose expected reason is the header's own.

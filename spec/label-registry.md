@@ -88,11 +88,11 @@ parameter already share `-65800` there (§4).
 `tree-size-2` is the **only protected-header label in the private-use
 space**. The profile draft names it `TBD_2` (its `TBD_1` is `vds`); those
 names are the draft's, and are unrelated to this registry's `TBD1` (the
-unprotected WebAuthn envelope) and the retired `TBD2`. The protected header it sits in MUST
-be deterministic CBOR, and a label a verifier does not read may carry only
-the value types [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md)
-D9 lists; [checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §1.3
-states the encoding and the verification rules.
+unprotected WebAuthn envelope) and the retired `TBD2`. Forestrie writes the protected header
+it sits in as deterministic CBOR. A label a verifier does not read may carry
+a value of any type, which the verifier steps over;
+[checkpoints-and-receipts.md](./checkpoints-and-receipts.md) §1.3 states the
+encoding and the verification rules.
 
 ### 2.3 Private use — the forest genesis document
 

@@ -1233,6 +1233,34 @@
         "reason": "vds_unsupported"
       },
       "note": "signed without vds (D7)"
+    },
+    {
+      "name": "accept/alg-1-byte-arg",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d284581aa301380604505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f6584062bae097501a3c8f9333ae852245631aa1ec101097b9632af0a8b4db85a6c9e33036a5ee539910235a304cb4141b369b498882de2a3e1087f3affc69b604e2d5",
+      "expect": {
+        "result": "accept",
+        "peak_hex": "00a48a92a08e317db832baed893d308fa43313cef6c312929fc0a40609f0dca4"
+      },
+      "note": "signed with alg -7 written with a 1-byte argument (38 06): alg is read by value (ADR-0075 D3), so it is ES256, and a verifier that picks the algorithm by matching alg's bytes against 26 refuses it"
+    },
+    {
+      "name": "reject/alg-half-float",
+      "entry": {
+        "kind": "statement",
+        "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa04b6c6f6720656e74727920325840806af52ffa36acf461cf5552c6f3362cd744832040a59334decbe1d27395d89f77b048a8d98420dbf67cacb235a1ee0a5e69ce34292d95b9a3219a8e61772fb2",
+        "entry_digest_hex": "3a6c97f0dfc69a45832b3bb730014b558ea28442dcf0dfb4dfb43dd497a3b502"
+      },
+      "receipt_hex": "d284581ba301f9c70004505b342dbc6841236c8ba13135db640c5919018b03a119018ca1208158518303825820892f2295afa3a0139fb6519b646906e80960141f558f13f66717fbe2dfaa295d58204a55799098913093cc6467e71710945eaf3af70b4e5e9db6d9fb7258d5aff0414901019ad40000000002f65840acc181d9b6263cc9aca870e2c3d087408c4463f51ae6babc3572c1764e1350847b5b1908b760d3f10f0d43ba14393f89ad5c561f5051101d8e128b0722601b47",
+      "expect": {
+        "result": "reject",
+        "reason": "signature_invalid"
+      },
+      "note": "signed with alg -7.0 as a half float (f9 c700): alg is an integer (ADR-0075 D3), so a float equal to -7 is not ES256, and the receipt is refused as one of any other alg is"
     }
   ],
   "inclusion_paths": [

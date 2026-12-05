@@ -652,6 +652,9 @@ def fixture():
     # The last high byte: a check of bytes 0 to 14, or of byte 0 alone, accepts these.
     last_high_log_id = grant_fields({1: log_id32[:15] + b"\x01" + log_id32[16:]})
     last_high_owner_log_id = grant_fields({2: owner32[:15] + b"\x01" + owner32[16:]})
+    # The strict side: a UUID whose first byte, byte 16 of key 1, is non-zero (every real v4 or v7 UUID's
+    # is, almost always). A check that refuses byte 16 as well, such as `>> 120 == 0` or bytes 0 to 16, fails it.
+    uuid_ff_log_id = grant_fields({1: log_id32[:16] + b"\xff" + log_id32[17:]})
 
     # A statement whose data-hash input (D2) is a grant's inner preimage (D3): its payload puts the zero
     # high 24 bytes of the widened flags at preimage bytes 32 to 55, then the grant's flags, bounds and
@@ -671,9 +674,9 @@ def fixture():
     assert inner_hash(colliding_grant) == colliding_digest
 
     (high_log_id_receipt, high_owner_log_id_receipt, colliding_receipt, last_high_log_id_receipt,
-     last_high_owner_log_id_receipt) = appended_receipts(
+     last_high_owner_log_id_receipt, uuid_ff_log_id_receipt) = appended_receipts(
         [inner_hash(high_log_id), inner_hash(high_owner_log_id), colliding_digest,
-         inner_hash(last_high_log_id), inner_hash(last_high_owner_log_id)])
+         inner_hash(last_high_log_id), inner_hash(last_high_owner_log_id), inner_hash(uuid_ff_log_id)])
     colliding_signed = cv.statement_envelope(colliding)
 
     transparent_statements = [
@@ -820,6 +823,13 @@ def fixture():
          reject("grant_payload_mismatch"),
          "ownerLogId (key 2) with 01 as byte 15, otherwise as reject/grant-log-id-last-high-byte-01: the same "
          "over-lenient check on key 2 accepts it (ADR-0076)"),
+        ("accept/grant-log-id-uuid-first-byte-ff", "grant", owner_signed(uuid_ff_log_id, uuid_ff_log_id_receipt),
+         accept(receipt_index=0, entry_digest_hex=inner_hash(uuid_ff_log_id).hex()),
+         "logId (key 1) whose high 16 bytes are zero and whose UUID begins ff, so byte 16 is ff: the payload is "
+         "the inner hash of these fields, signed by the owner, and the receipt verifies (the leaf appended "
+         "after the log's seven). The rule refuses only the high 16 bytes (ADR-0076), so a check that also "
+         "refuses byte 16, such as logId >> 120 == 0 or bytes 0 to 16, refuses this grant and nearly every "
+         "real one"),
         ("accept/statement-colliding-with-a-grant", "statement",
          TAG18 + b"\x84" + colliding_signed["protected"] + enc({394: [colliding_receipt]}) + colliding_signed["payload"]
          + colliding_signed["signature"],

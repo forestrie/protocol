@@ -1944,6 +1944,17 @@
       "note": "ownerLogId (key 2) with 01 as byte 15, otherwise as reject/grant-log-id-last-high-byte-01: the same over-lenient check on key 2 accepts it (ADR-0076)"
     },
     {
+      "name": "accept/grant-log-id-uuid-first-byte-ff",
+      "kind": "grant",
+      "transparent_statement_hex": "d28455a2012604501815c6f8776af1438068ba4e20b8a0e2a219018a815875d2845819a3012604505b342dbc6841236c8ba13135db640c5919018b03a119018ca120814d8316804901019ad4000000000cf6584025a0641ad627c8257e2e91b7cac3a0b267114e552aac5a0dd0fe58aef58eadbd33341259af2bacf26ba568fd635be8ec3950216e75c6cacdf0f922c88c48355b3a00010001585ba601582000000000000000000000000000000000ff0102030405060708090a0b0c0d0e0f02582000000000000000000000000000000000101112131415161718191a1b1c1d1e1f03480000000000000001041903e805010642abcd5820ddbf779eee44830a4612f53188445c62bb76b8fcbc8490f1a0f85309e60f9a7758407c018518ca7c7f466540176c6274bc4fb4ef84c8b706f802d33cf4664dd42d053c017bd7c00cd1d2029870680b268641a174513a00a2e1c5bb29e1cbde55e653",
+      "expect": {
+        "result": "accept",
+        "receipt_index": 0,
+        "entry_digest_hex": "ddbf779eee44830a4612f53188445c62bb76b8fcbc8490f1a0f85309e60f9a77"
+      },
+      "note": "logId (key 1) whose high 16 bytes are zero and whose UUID begins ff, so byte 16 is ff: the payload is the inner hash of these fields, signed by the owner, and the receipt verifies (the leaf appended after the log's seven). The rule refuses only the high 16 bytes (ADR-0076), so a check that also refuses byte 16, such as logId >> 120 == 0 or bytes 0 to 16, refuses this grant and nearly every real one"
+    },
+    {
       "name": "accept/statement-colliding-with-a-grant",
       "kind": "statement",
       "minted": false,

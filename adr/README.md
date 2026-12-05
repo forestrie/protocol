@@ -16,4 +16,5 @@
 | [adr-0075-receipt-header-values-are-stepped-over](adr-0075-receipt-header-values-are-stepped-over.md) | Receipt header values are stepped over, not checked | accepted |
 | [adr-0076-sec-grant-log-ids-have-a-zero-high-half](adr-0076-sec-grant-log-ids-have-a-zero-high-half.md) | Grant log ids have a zero high half | accepted |
 | [adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored](adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md) | An entry's unprotected kcwt, -65800 and -65801 are ignored | accepted |
+| [adr-0078-sec-root-log-id-derived-from-instance-address](adr-0078-sec-root-log-id-derived-from-instance-address.md) | An instance's root log id is derived from its address | accepted |
 <!-- dox:index:end -->

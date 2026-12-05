@@ -49,6 +49,16 @@ inclusion in the parent log against the parent's on-chain accumulator, within
 the grant's size bounds, link by link to the bootstrap key. This is why state
 read from the chain carries the authority answer with it.
 
+**The root log id comes from the instance address.** The root authority
+log's id is the first 16 bytes of the contract instance's address,
+left-padded to the 32-byte wire form (§2.1):
+`bytes32(uint256(uint160(instance)) >> 32)`. For the upgradeable variant
+the instance is the proxy. The first checkpoint sets the root, and the
+contract refuses it when the root grant's `logId` is any other id. A root
+approved for one instance therefore bootstraps no other, and instances may
+share a bootstrap key
+([ADR-0078](../adr/adr-0078-sec-root-log-id-derived-from-instance-address.md)).
+
 ### 1.1 The forest genesis document
 
 A CBOR map with integer labels, in Core Deterministic Encoding, written once
@@ -63,7 +73,7 @@ contents are what the contract's constructor bound.
 | `-68015` | bootstrap public key | bstr | 64-byte `x‖y` under ES256; 20-byte address under KS256 |
 | `-68011` | contract address | bstr, 20 bytes | The instance the forest anchors to |
 | `-68013` | chain id | tstr | Decimal EIP-155 chain id |
-| `-68010` | root log id | bstr, 32 bytes | Optional; when present must equal the forest's root authority log id in padded wire form |
+| `-68010` | root log id | bstr, 32 bytes | Optional; when present must equal the forest's root authority log id in padded wire form, which §1 derives from `-68011` |
 | `-68016` | contract variant | tstr | Optional; present only when the instance is not the immutable variant |
 | `-68017` | deployer | bstr, 20 bytes | Required exactly when `-68016` is present |
 
@@ -71,7 +81,10 @@ A decoder rejects a version other than `2`, an algorithm other than the two
 above, a key whose length does not match the algorithm, and the retired label
 `-68012`. The chain binding — `(chain id, contract address)` — is what ties a
 receipt's forest to one contract instance; the bootstrap key is the root log's
-authority key. Display names and declaration sites are in
+authority key. The root log id follows from the contract address (§1), so
+`-68010` states nothing a holder cannot compute, and a document whose
+`-68010` differs from that derivation names a root the contract refuses.
+Display names and declaration sites are in
 [label-registry.md](./label-registry.md) §2.3.
 
 ### 1.2 `logId` versus `ownerLogId`

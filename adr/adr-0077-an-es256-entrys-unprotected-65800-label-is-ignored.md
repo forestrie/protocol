@@ -68,10 +68,11 @@ admit.
 
 ## Alternatives Considered
 
-- **Keep the refusal.** Rejected: it makes the label the one unprotected
-  label that is read, so admission would need a rule and a code for a value
-  it otherwise never looks at, and a verifier would read bytes D4 says are
-  not committed.
+- **Keep the refusal.** Rejected on D4 alone: under -01 the envelope is
+  never an endorsement and commits nothing. Admission does refuse an
+  unprotected `kcwt` and `-65801`, but only because they are endorsement
+  labels in the wrong place (ADR-0071); `-65800` is not one, so a refusal
+  would add a rule and a code for bytes D4 says are not committed.
 
 ## References
 

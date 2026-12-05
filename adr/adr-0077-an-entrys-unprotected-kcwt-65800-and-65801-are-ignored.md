@@ -84,8 +84,11 @@ the same entry. The standards leave the choice to the service:
   nothing, so ignoring these three adds no attack surface that D4's other
   ignored labels lack.
 - The refusals guarded the -00 formats, in which the endorsement and the
-  envelope rode unprotected and were committed. No Forestrie component
-  writes those any more.
+  envelope rode unprotected and were committed. In -01 nothing in the
+  unprotected header is committed, so a token there endorses nothing and
+  the refusals guard nothing. Components that still write the -00
+  placement are being cut over; [implementation status](../spec/implementation-status.md)
+  records which.
 - `unexpected_webauthn_envelope` is no longer a log-entry reason. It stays
   for delegation certificates.
 - The -01 vectors pin the rule. `statements` accepts an ES256 entry with a

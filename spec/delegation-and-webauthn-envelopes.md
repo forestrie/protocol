@@ -328,6 +328,19 @@ These hold in every implementation and in both directions.
    `unexpected_webauthn_envelope`; on-chain it is a revert on non-empty
    `algData`, likewise applied before the ES256 verify.
 
+   **Exception: a log entry's unprotected header.** For a log entry whose
+   own `alg` is not `-65800`, admission and offline verification neither
+   read nor refuse the label there
+   ([ADR-0077](../adr/adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md);
+   [leaf admission](./leaf-admission-and-session-endorsement.md) §4). A log
+   entry's unprotected header is not committed, and the entry is never
+   verified by an envelope there, so it changes nothing the log commits. An
+   entry whose own `alg` is `-65800` is still refused, with
+   `webauthn_entry_unsupported`
+   ([ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D4). Delegation
+   certificates and delegation proofs keep the refusal above, because their
+   envelope is read: it holds the assertion they are verified by.
+
    A verifier that also inspected the *protected* header for a stray envelope
    entry would be free to do so, but neither implementation does, and a
    protected-header entry would in any case change the `Sig_structure` and so

@@ -223,19 +223,25 @@ The endorsement is covered by the entry's signature and by every statement
 digest over the protected header. It is also self-authenticating under the
 passkey root, so a verifier checks it under the root first (§5.2).
 
-**The endorsement must not appear anywhere else.** `kcwt` in the unprotected
-header, or the retired label `-65801` in either header, is a refusal (§5.3).
-An endorsed entry's unprotected header is empty.
+**The endorsement counts only at protected `kcwt`.** The retired label
+`-65801` in the protected header is a refusal (§5.3). In the unprotected
+header, `kcwt` and `-65801` are neither read nor refused
+([ADR-0077](../adr/adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md)):
+that header is not committed (§2.1), so a token there endorses nothing, and
+the entry is admitted as if it were absent. Forestrie writes an endorsed
+entry's unprotected header empty.
 
 **The browser attaches the endorsement before signing**, and the Durable Object
 forwards the client's bytes untouched — it performs no decoration. This matters
 for the audit story: there is exactly one byte sequence, produced by the user,
 and it is the one that gets committed.
 
-`TBD1` must never appear in an entry's own headers; it belongs only inside the
-endorsement token at `kcwt`. A WebAuthn envelope in a plain-ES256 entry's own
-headers is a fail-closed rejection, never an endorsement, and an entry whose
-own algorithm is `-65800` is refused (§5.5).
+`TBD1` belongs only inside the endorsement token at `kcwt`. A WebAuthn
+envelope (`TBD1`, `-65800` until it is assigned) in the unprotected header of
+an entry whose own algorithm is not `-65800` is never an endorsement, and it
+is neither read nor refused
+([ADR-0077](../adr/adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md)).
+An entry whose own algorithm is `-65800` is refused (§5.5).
 
 ## 5. Admission — the normative rules
 
@@ -291,7 +297,7 @@ endorsement and be admitted under the `grantData` binding instead.
 | Reason | Fires when |
 |---|---|
 | `signer_mismatch` | `kid` does not equal the resolved binding. Reserved for exactly that |
-| `endorsement_invalid` | Malformed, wrong algorithm, wrong `typ`, v2 or v1; or an endorsement anywhere but protected `kcwt` — `kcwt` unprotected, or `-65801` in either header |
+| `endorsement_invalid` | Malformed, wrong algorithm, wrong `typ`, v2 or v1; or the retired `-65801` in the protected header. An endorsement in the unprotected header, at `kcwt` or `-65801`, is not read, so it is not refused (§4; [ADR-0077](../adr/adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md)) |
 | `endorsement_root_mismatch` | Verifies as an artifact, but not under this grant's `grantData` |
 | `endorsement_uv_required` | The grant requires user verification; the assertion lacks the flag |
 | `endorsement_expired` | Outside the window, in either direction, or a malformed window |
@@ -349,8 +355,12 @@ is not `-65800` and is not refused here. The assertion signs over the protected
 header, so its envelope can only ride in the unprotected header, which is
 committed by nothing (§2.1), and the entry's signer could not be verified
 from committed bytes. The WebAuthn algorithm stays for endorsements (inside
-`kcwt`) and for delegations. Any other unprotected label on a submitted
-statement is not read and not committed.
+`kcwt`) and for delegations. Nothing else in a submitted statement's
+unprotected header is read, refused or committed: not a WebAuthn envelope at
+`-65800` under another algorithm, not an endorsement at `kcwt` or `-65801`
+(§4;
+[ADR-0077](../adr/adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md)),
+and not any other label.
 
 ## 6. Offline verification
 
@@ -364,7 +374,7 @@ Four stages, in order:
 
 | Stage | Checks |
 |---|---|
-| `endorsement` | The §3 token, read from the entry's protected `kcwt`, verifies under the root; user verification per policy |
+| `endorsement` | The §3 token, read from the entry's protected `kcwt`, verifies under the root; user verification per policy. As at admission, an endorsement or envelope in the entry's unprotected header is not read (§4) |
 | `leaf` | `kid` equals the `cnf` key's x; the entry's signature verifies under the `cnf` key |
 | `window` | The receipted idtimestamp, in milliseconds, falls within `[nbf × 1000, exp × 1000)` — **no skew tolerance** |
 | `receipt` | The entry's entry-digest (§2.1) and the proof's ts-leaf-data give the leaf the path starts from, at the receipted index; inclusion verifies |

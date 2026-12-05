@@ -344,6 +344,18 @@ def statements():
          "signed by statement_signer: the protected header is committed, and an endorsement there counts only "
          "at kcwt, so it is refused (ADR-0071 D4, kept by ADR-0077), after the strict envelope and the alg "
          "check (leaf-admission §5.0)"),
+        ("reject/protected-label-65801-long-head",
+         b"\x84" + bstr_raw(with_label(b"\x3b\x00\x00\x00\x00\x00\x01\x01\x08", enc(enc(token)))) + b"\xa0"
+         + payload_item + sig_item, reject("endorsement_invalid"),
+         "the retired -65801 written as 3b 00 00 00 00 00 01 01 08, an 8-byte argument: labels compare by "
+         "value, so it is the label of reject/protected-label-65801, and a check that matches the label's "
+         "bytes misses it"),
+        ("reject/protected-label-65801-array",
+         b"\x84" + bstr_raw(with_label(b"\x3a\x00\x01\x01\x08", enc(token))) + b"\xa0" + payload_item + sig_item,
+         reject("endorsement_invalid"),
+         "the retired -65801 in the protected header holding the endorsement token as an untagged array, not "
+         "a byte string: the refusal is of the label, whatever its value, so a check that refuses only the "
+         "byte string -00 carried misses it"),
         ("reject/webauthn-alg-and-protected-label-65801",
          sign1(enc({1: cv.WEBAUTHN_ALG, 4: SIGNER.kid, -65801: enc(token)}), b"log entry 1", SIGNER),
          reject("webauthn_entry_unsupported"),

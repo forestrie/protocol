@@ -94,13 +94,21 @@ the same entry. The standards leave the choice to the service:
   records which.
 - `unexpected_webauthn_envelope` is no longer a log-entry reason. It stays
   for delegation certificates.
-- The -01 vectors pin the rule. `statements` accepts an ES256 entry with a
+- The -01 vectors pin that the labels are not refused. `statements` accepts an ES256 entry with a
   WebAuthn envelope at unprotected `-65800`, one with an endorsement at
   unprotected `kcwt`, and one with it at unprotected `-65801`, each with the
   entry-digest of the bare statement. It refuses `-65801` in the protected
   header with `endorsement_invalid`. Each value is well formed, a real
   assertion and a version 3 endorsement token, so a verifier that refuses
   only a well-formed one fails too.
+- The vectors do not pin the other half of D1, that an unprotected `kcwt`
+  is never the endorsement. Showing it needs the grant's root to resolve a
+  signer (leaf admission §5.1), and `statements` carries no grant. A
+  verifier that took that `kcwt` as the endorsement would admit an entry
+  whose committed bytes carry none, which offline verification (§6) then
+  refuses. Implementations pin it in their own tests: a root-signed entry
+  with an unprotected `kcwt` verifies under the grant's root, and one
+  signed by the session key that token names is `signer_mismatch`.
 - Verifiers that refuse these labels in a log entry diverge until they
   change; [implementation status](../spec/implementation-status.md) records
   which.

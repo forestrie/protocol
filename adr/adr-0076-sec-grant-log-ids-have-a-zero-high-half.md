@@ -33,8 +33,13 @@ D3 says the two entry kinds cannot collide: a grant's pre-image begins with
 a left-padded log id (`0x00…`), and a statement's data-hash input begins
 `d2 84`. Nothing required the padding. The specification put the 16-byte
 UUID in the low 16 bytes of keys 1 and 2 and checked only their 32-byte
-width, and decoders keep only those low 16 bytes. A review found what that
-leaves open:
+width, and decoders keep only those low 16 bytes. Nor is every issued log id
+padded. The live -00 univocity instance on Base Sepolia
+(`0x7A4E8ad88D6Df29FEBEc0d546d148Ed4bea8Cb94`) has `rootLogId()` =
+`keccak256("authority-log")` =
+`0x6d6c21779ef147a886fbd629b0fa9fe6bf4de826e8cdc2bfe67c134ddfc725c1`, and
+univocity's root-bootstrap scripts hard-code that value as the root grant's
+`logId`. A review found what the missing rule leaves open:
 
 - **A statement's receipt proves a grant.** Key 1 may begin `d2 84`, so a
   grant's pre-image can be byte for byte the data-hash input of a statement.
@@ -50,14 +55,18 @@ leaves open:
 
 1. **The padding is part of the format.** In a grant's `-65538` fields, key 1
    (`logId`) and key 2 (`ownerLogId`) are 32-byte byte strings whose high 16
-   bytes are zero. The UUID is the low 16 bytes. Issuers never write anything
-   else.
+   bytes are zero. The UUID is the low 16 bytes. An issuer writes nothing
+   else, the root log id included.
 2. **Every verifier refuses otherwise.** A grant whose key 1 or key 2 has a
    non-zero byte in its high 16 is refused with `grant_payload_mismatch`, as
    a field off its fixed width is. That covers offline verification,
    admission, the univocity contract (on the `logId` and `ownerLogId` it
    rebuilds the leaf from) and arbor through its grant codec.
-3. **Scope.** The rule covers only D3's "other application" grant entry,
+3. **From the -01 cutover.** The -01 contract instances that ADR-0072 D8
+   deploys take a root log id with a zero high half. The -00 instance keeps
+   its own root log id; its grants are verified only by the pinned -00
+   releases, which do not apply this rule.
+4. **Scope.** The rule covers only D3's "other application" grant entry,
    whose pre-image begins with a field the grant chooses. If grants become
    SCITT statements, carried in a statement whose leaf commits that
    statement's data-hash, every entry-digest is a data-hash, and this rule
@@ -73,8 +82,12 @@ collision. The rule covers it so that each log id has one wire form.
   and a statement's data-hash input with `d2 84`.
 - A log id has one wire form, so decoding it to its UUID loses nothing, and a
   grant's decoded fields identify its entry.
-- Forestrie's issuers already left-pad, so the rule refuses no grant they
-  wrote.
+- Not every grant issued so far meets the rule: the -00 instance's root
+  grants carry `keccak256("authority-log")` as their log id, and a -01
+  verifier would refuse them. Nothing -01 verifies is affected, because the
+  cutover deploys new instances with new genesis (ADR-0072 D8), but
+  univocity's root-bootstrap scripts must change their hard-coded root log
+  id before they bootstrap a -01 instance.
 - Each verifier gains a check of 32 bytes; on chain, two comparisons in the
   grant-leaf path.
 - The -01 vectors refuse key 1 and key 2 with a high byte `01`, and a grant

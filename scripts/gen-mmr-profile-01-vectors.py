@@ -15,6 +15,7 @@ ADR-0072, and check-vectors.py recomputes each one from the bytes.
   draft-ietf-scitt-receipts-mmr-profile-01
 - leaf_vectors.json: the grant leaf vectors, refrozen to the -01 leaf (D1, D3)
 """
+import base64
 import hashlib
 import hmac
 import importlib.util
@@ -81,6 +82,7 @@ SEALER = Key("sealer")
 SIGNER = Key("statement signer")
 OWNER = Key("grant owner")
 FOREIGN = Key("another transparency service")
+ENDORSEMENT_ROOT = Key("passkey root")
 
 GRANT = {
     "log_id_hex": "000102030405060708090a0b0c0d0e0f",
@@ -158,6 +160,25 @@ def ts_leaf_data_rows():
     ]
 
 
+def endorsement_token() -> list:
+    """A version 3 session-key endorsement (leaf-admission §3), as the untagged COSE_Sign1 array kcwt
+    carries: ENDORSEMENT_ROOT confirms statement_signer's key for seven days, through a WebAuthn assertion
+    whose challenge is base64url(SHA-256(Sig_structure)) and whose signature verifies under the root."""
+    root_x, root_y = (c.to_bytes(32, "big") for c in ENDORSEMENT_ROOT.pub)
+    protected = enc({1: cv.WEBAUTHN_ALG, 4: root_x,
+                     16: "application/vnd.forestrie.session-key-endorsement.v3+cwt"})
+    nbf = 1764460800  # 2025-11-30T00:00:00Z
+    x, y = (c.to_bytes(32, "big") for c in SIGNER.pub)
+    payload = enc({4: nbf + 7 * 86400, 5: nbf, 8: {1: {1: 2, -1: 1, -2: x, -3: y}}})
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(cv.sig_structure(protected, payload)).digest())
+    client_data = b'{"type":"webauthn.get","challenge":"' + challenge.rstrip(b"=") + b'","origin":"https://example.com"}'
+    authenticator_data = hashlib.sha256(b"example.com").digest() + b"\x05" + bytes(4)  # UP and UV, count 0
+    signature = ENDORSEMENT_ROOT.sign(authenticator_data + hashlib.sha256(client_data).digest())
+    assert cv.es256_verify((int.from_bytes(root_x, "big"), int.from_bytes(root_y, "big")),
+                           authenticator_data + hashlib.sha256(client_data).digest(), signature)
+    return [protected, {cv.WEBAUTHN_ALG: [authenticator_data, client_data]}, payload, signature]
+
+
 def statements():
     s = statement("log entry 1")
     protected_item = enc(enc({1: cv.ES256_ALG, 4: SIGNER.kid}))
@@ -190,6 +211,8 @@ def statements():
     s_depth16 = sign1(with_label(b"\x3a\x00\x01\x11\x6f", b"\x81" * 16 + b"\x00"), b"log entry 1", SIGNER)
     s_text_label = sign1(with_label(b"\x61\x78", b"\x01"), b"log entry 1", SIGNER)
     s_chunked_label = sign1(with_label(b"\x7f\x62\xc3\xa9\x61\x61\xff", b"\x01"), b"log entry 1", SIGNER)
+    token = endorsement_token()
+    envelope = token[1][cv.WEBAUTHN_ALG]
     rows = [
         ("accept/untagged", s, accept(entry_digest_hex=digest), "the statement as most clients submit it"),
         ("accept/tagged", TAG18 + s, accept(entry_digest_hex=digest),
@@ -297,6 +320,30 @@ def statements():
          "code point (U+00E9) that neither chunk holds: each chunk is a text string and is checked on its own"),
         ("reject/webauthn-alg", webauthn, reject("webauthn_entry_unsupported"),
          "an entry whose own alg is -65800: its signer could not be verified from committed bytes (D4)"),
+        ("accept/unprotected-webauthn-envelope", sign1(prot_content, b"log entry 1", SIGNER, {cv.WEBAUTHN_ALG: envelope}),
+         accept(entry_digest_hex=digest),
+         "the ES256 statement of accept/untagged with a WebAuthn envelope at -65800 in its unprotected header: "
+         "the [authenticatorData, clientDataJSON] of the endorsement token's own assertion, which verifies "
+         "under endorsement_root. In a log entry whose own alg is not -65800 the label is neither read nor "
+         "refused (ADR-0077), so the entry is admitted with the entry-digest of accept/untagged"),
+        ("accept/unprotected-kcwt", sign1(prot_content, b"log entry 1", SIGNER, {13: token}),
+         accept(entry_digest_hex=digest),
+         "the same statement with kcwt (13) in its unprotected header, holding a version 3 session-key "
+         "endorsement that confirms statement_signer's key under endorsement_root: an endorsement counts only "
+         "at protected kcwt, and an unprotected kcwt is neither read nor refused (ADR-0077), so the entry is "
+         "admitted as a plain ES256 entry with the entry-digest of accept/untagged"),
+        ("accept/unprotected-label-65801", sign1(prot_content, b"log entry 1", SIGNER, {-65801: enc(token)}),
+         accept(entry_digest_hex=digest),
+         "the same statement with the retired endorsement label -65801 in its unprotected header, holding the "
+         "same endorsement token's bytes as -00 carried it: neither read nor refused (ADR-0077), so the entry "
+         "is admitted with the entry-digest of accept/untagged"),
+        ("reject/protected-label-65801",
+         sign1(enc({1: cv.ES256_ALG, 4: SIGNER.kid, -65801: enc(token)}), b"log entry 1", SIGNER),
+         reject("endorsement_invalid"),
+         "the retired endorsement label -65801 in the protected header, holding the endorsement token's bytes, "
+         "signed by statement_signer: the protected header is committed, and an endorsement there counts only "
+         "at kcwt, so it is refused (ADR-0071 D4, kept by ADR-0077), after the strict envelope and the alg "
+         "check (leaf-admission §5.0)"),
     ]
     return [{"name": n, "statement_hex": b.hex(), "expect": e, "note": note} for n, b, e, note in rows]
 
@@ -753,7 +800,7 @@ def fixture():
             "verdict": "accept, or reject with a stable reason string that each language maps to its own error",
         },
         "keys": {"sealer": SEALER.json(), "statement_signer": SIGNER.json(), "grant_owner": OWNER.json(),
-                 "another_service": FOREIGN.json()},
+                 "another_service": FOREIGN.json(), "endorsement_root": ENDORSEMENT_ROOT.json()},
         "leaf_values": leaf_values(),
         "ts_leaf_data": ts_leaf_data_rows(),
         "statements": statements(),

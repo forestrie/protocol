@@ -1909,6 +1909,7 @@ NESTING_LIMIT = 16
 INT64_MIN, INT64_MAX = -(1 << 63), (1 << 63) - 1
 LABEL_ALG, LABEL_CRIT, LABEL_KID, LABEL_RECEIPTS, LABEL_VDS, LABEL_VDP = 1, 2, 4, 394, 395, 396
 LABEL_TREE_SIZE_2, LABEL_PEAK_RECEIPTS, LABEL_GRANT = -65933, -65931, -65538
+LABEL_RETIRED_ENDORSEMENT = -65801  # ADR-0071 D5: retired; refused in the protected header
 ES256_ALG, WEBAUTHN_ALG = -7, -65800
 
 
@@ -2528,8 +2529,11 @@ def _submitted_protected(content: bytes) -> dict:
 
 def statement_envelope(data: bytes) -> dict:
     """Admit a Signed Statement under D2's strict envelope and D4's alg rule: tag 18 or none, an
-    array of exactly four elements, definite lengths and shortest heads, no trailing bytes.
-    Returns each element's bytes exactly as submitted, head included."""
+    array of exactly four elements, definite lengths and shortest heads, no trailing bytes. Then the
+    retired endorsement label -65801 in the protected header is endorsement_invalid (ADR-0071 D4).
+    The unprotected header is skipped, never read: kcwt, -65801 and a WebAuthn envelope there are
+    neither read nor refused (ADR-0077). Returns each element's bytes exactly as submitted, head
+    included."""
     major, _, n, off = _envelope_head(data, 0)
     tagged = major == 6
     if tagged:
@@ -2562,6 +2566,8 @@ def statement_envelope(data: bytes) -> dict:
     protected = _submitted_protected(protected_item[len(protected_item) - _bstr_len(protected_item):])
     if protected.get(LABEL_ALG) == WEBAUTHN_ALG:
         raise Refused("webauthn_entry_unsupported")
+    if LABEL_RETIRED_ENDORSEMENT in protected:
+        raise Refused("endorsement_invalid", "the retired -65801 in the protected header")
     return {"tagged": tagged, "protected": protected_item, "unprotected": unprotected_item,
             "payload": payload_item, "signature": signature_item, "protected_labels": protected}
 

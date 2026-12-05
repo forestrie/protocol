@@ -75,7 +75,10 @@ the same entry. The standards leave the choice to the service:
    of an envelope under another algorithm, ADR-0065 §2's rejection of a
    `-65800` entry on a plain-ES256 leaf, and ADR-0071 D4's refusal of `kcwt`
    in the unprotected header and of `-65801` there. ADR-0071 D4's refusal of
-   `-65801` in the protected header stands.
+   `-65801` in the protected header stands. ADR-0071 D1's "An endorsed
+   entry's unprotected header is empty" describes what Forestrie writes,
+   not a rule admission enforces: an endorsed entry with an unprotected
+   header that is not empty is admitted.
 
 ## Consequences
 

@@ -75,7 +75,8 @@ endorsed-entry = COSE_Sign1<
   `kcwt` is `COSE_Messages`.
 - The entry's signature covers the endorsement, and any statement digest
   over the protected header commits it, including the MMR profile's.
-- An endorsed entry's unprotected header is empty.
+- An endorsed entry's unprotected header is empty, as Forestrie writes it;
+  admission does not require it ([ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md) D3).
 - The entry's signature profile is otherwise unchanged. Entry types that
   carry CWT Claims (label 15), such as the delegated-spend statements, keep
   them.

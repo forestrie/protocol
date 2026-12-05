@@ -211,7 +211,7 @@ endorsed-leaf = COSE_Sign1<
     13: endorsement,          ; kcwt: the section 3 token, as a COSE message
     * label => any            ; what the entry's type defines, e.g. 15
   },
-  unprotected: {},            ; empty
+  unprotected: {},            ; written empty; not read (ADR-0077)
   payload: bstr               ; unchanged
 >
 ```

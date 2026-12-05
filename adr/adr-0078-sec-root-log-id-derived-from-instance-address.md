@@ -91,8 +91,11 @@ matches only at a fixed point: a 128-bit search.
 - The same deployer and salt (or EOA and nonce) on two chains give two
   instances the same root log id. That is harmless, since a genesis
   document binds each forest to one chain id and contract. Root log ids
-  need not be unique across instances; P14's rule that a log id belongs to
-  exactly one forest is still enforced at registration.
+  need not be unique across instances, and the contract does not depend on
+  it. Registration still enforces P14's rule that a log id belongs to
+  exactly one forest, so where the two forests share a registry only one
+  can be registered. A deployer avoids reusing a deployer and salt across
+  chains that share a registry.
 - Another instance with the same root log id needs an address sharing the
   first 16 bytes of a chosen one: a 128-bit search.
 - Tooling that took the root log id as an input derives it from the

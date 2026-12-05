@@ -164,10 +164,7 @@ It is still a bug, and this registry is where the cost shows:
 - The header-parameter constant is defined as a literal **alias** of the
   algorithm constant, so the two cannot diverge even when they should.
 - The envelope's legality is conditional on the algorithm, which makes the
-  "is this label allowed here?" question answerable only with context. In a
-  plain-ES256 entry's unprotected header the label is not read at all, so it is
-  never an endorsement there (leaf-admission §4); only an entry whose own
-  algorithm is `-65800` is refused (leaf-admission §5.5).
+  "is this label allowed here?" question answerable only with context.
 
 **`TBD1` is the envelope**; the algorithm keeps `-65800`. Until `TBD1` is
 assigned, code shipping against Forestrie must use `-65800` for both. The

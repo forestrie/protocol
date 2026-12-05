@@ -540,15 +540,6 @@
         "reason": "webauthn_entry_unsupported"
       },
       "note": "an entry whose own alg is -65800: its signer could not be verified from committed bytes (D4)"
-    },
-    {
-      "name": "accept/unprotected-label-65800",
-      "statement_hex": "8455a2012604502e84ff5d1dacc5b30127287b10d7733fa13a0001010782582500000000000000000000000000000000000000000000000000000000000000000000000000577b2274797065223a22776562617574686e2e676574227d4b6c6f6720656e747279203158407fad6298dbef73f925555c71bae3b81d8f507b3e5814508538b150426ba6b3c1361cc339f9501dd9758a315ab5ed500b31cceb7a0ff4d717952fd3e60d2af155",
-      "expect": {
-        "result": "accept",
-        "entry_digest_hex": "06898578f608b42579538d4d1120d6b2b2b0d94cfd474e8a133f90d7b209c06b"
-      },
-      "note": "the same ES256 statement with the integer label -65800 in its unprotected header, holding a well-formed envelope [37 zero bytes, clientDataJSON]: D4 refuses only an entry whose own alg is -65800, and ignores every other unprotected label, this one included, so it is admitted with the entry-digest of accept/untagged and its signature verifies"
     }
   ],
   "log": {

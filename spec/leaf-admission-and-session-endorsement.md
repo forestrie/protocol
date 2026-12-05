@@ -232,10 +232,11 @@ forwards the client's bytes untouched — it performs no decoration. This matter
 for the audit story: there is exactly one byte sequence, produced by the user,
 and it is the one that gets committed.
 
-`TBD1` must never appear in an entry's own headers; it belongs only inside the
-endorsement token at `kcwt`. A WebAuthn envelope in a plain-ES256 entry's own
-headers is a fail-closed rejection, never an endorsement, and an entry whose
-own algorithm is `-65800` is refused (§5.5).
+`TBD1` is an endorsement only inside the endorsement token at `kcwt`. A
+WebAuthn envelope (`TBD1`, `-65800` until it is assigned) in a plain-ES256
+entry's unprotected header is never an endorsement, and it is not read: like
+any other unprotected label (§5.5), it is ignored and not committed. An entry
+whose own algorithm is `-65800` is refused (§5.5).
 
 ## 5. Admission — the normative rules
 

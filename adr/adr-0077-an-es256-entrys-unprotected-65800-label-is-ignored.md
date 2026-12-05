@@ -46,8 +46,12 @@ admit.
    it would be without the label, with the same entry-digest.
 2. **An entry whose own `alg` is `-65800` is still refused**, with
    `webauthn_entry_unsupported` (ADR-0072 D4).
-3. **Amendments.** ADR-0067 D3 is amended to this reading: its refusal of
-   the label under another algorithm is replaced by D1 above. The sentence
+3. **Amendments.** ADR-0067 D3 is amended to this reading, for a log
+   entry's unprotected header only: its refusal of the label under another
+   algorithm is replaced by D1 above. Delegation certificates and
+   delegation proofs keep the refusal, as
+   [delegation and WebAuthn envelopes](../spec/delegation-and-webauthn-envelopes.md)
+   §7 rule 3 and §8 require. The sentence
    of ADR-0065 §2 that calls a `-65800` entry on a plain-ES256 leaf a
    fail-closed rejection is amended likewise. The endorsement inside the
    `kcwt` token (`-65801`, verified under the root) is unchanged.

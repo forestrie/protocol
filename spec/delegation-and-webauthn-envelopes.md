@@ -337,7 +337,9 @@ These hold in every implementation and in both directions.
    refused, with `webauthn_entry_unsupported`
    ([ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D4). The refusal
    above remains in force for everything that is not a log entry's
-   unprotected header.
+   unprotected header, delegation certificates and delegation proofs
+   included: log entries are governed by leaf admission §4 and ADR-0077
+   instead.
 
    A verifier that also inspected the *protected* header for a stray envelope
    entry would be free to do so, but neither implementation does, and a

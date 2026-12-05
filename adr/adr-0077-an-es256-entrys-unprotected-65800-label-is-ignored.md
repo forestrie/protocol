@@ -59,7 +59,8 @@ admit.
 - Nothing the label carries can change what the log commits, so ignoring it
   adds no attack surface that D4's other ignored labels lack.
 - The `unexpected_webauthn_envelope` rejection of ADR-0065 §2 is not part of
-  -01 admission.
+  -01 admission for a log entry. Delegation spec §7 rule 3 says so for
+  entries and keeps the refusal elsewhere.
 
 ## Alternatives Considered
 
@@ -77,5 +78,7 @@ admit.
 - [Leaf admission](../spec/leaf-admission-and-session-endorsement.md) §4 and
   §5.5.
 - [Label registry](../spec/label-registry.md) §4.
+- [Delegation and WebAuthn envelopes](../spec/delegation-and-webauthn-envelopes.md)
+  §7 rule 3.
 - [Conformance vectors](../vectors/README.md),
   `accept/unprotected-label-65800`.

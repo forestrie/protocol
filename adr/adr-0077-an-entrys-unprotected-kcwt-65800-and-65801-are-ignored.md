@@ -59,7 +59,9 @@ the same entry. The standards leave the choice to the service:
    envelope), `kcwt` (13) and `-65801` are neither read nor refused, at
    admission or by an offline verifier of the entry. None of them is an
    endorsement there. The entry is admitted and verified as it would be
-   without them, with the same entry-digest.
+   without them, with the same entry-digest. A grant's envelope is read
+   the same way: its leaf commits the packed grant fields (ADR-0072 D3),
+   never the envelope's unprotected header.
 2. **Kept.**
    - An entry whose own `alg` is `-65800` is refused, with
      `webauthn_entry_unsupported` (ADR-0072 D4).

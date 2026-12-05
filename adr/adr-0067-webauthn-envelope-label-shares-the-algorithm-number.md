@@ -45,10 +45,9 @@ session-key endorsement label (`-65801`) has to say it is not the envelope.
    is refused before signature work, per the fail-closed rules.
 
    > **Amended 2026-12-05 by [ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md).**
-   > In a log entry's unprotected header the `-65800` label is neither
-   > read nor refused. Elsewhere this refusal stands: delegation
-   > certificates and proofs, and checkpoints, receipts and grant
-   > envelopes.
+   > In a log entry's unprotected header, a grant's envelope included, the
+   > `-65800` label is neither read nor refused. Elsewhere this refusal
+   > stands: delegation certificates and proofs, checkpoints and receipts.
 4. The specification describes this as the convention in force, not as a bug.
    [spec/label-registry.md](../spec/label-registry.md) §4 states the cost.
 

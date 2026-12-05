@@ -95,8 +95,8 @@ A CBOR map with integer keys, verified against the codec.
 | Key | Field | Wire type | Notes |
 |---|---|---|---|
 | `0` | `idtimestamp` | bstr, 8 bytes | **Response format only** — never present in the signed payload |
-| `1` | `logId` | bstr, 32 bytes | The 16-byte UUID occupies the **low** 16 bytes |
-| `2` | `ownerLogId` | bstr, 32 bytes | Same padding |
+| `1` | `logId` | bstr, 32 bytes | The 16-byte UUID occupies the **low** 16 bytes, and the high 16 bytes are zero. A verifier refuses a grant where they are not ([ADR-0076](../adr/adr-0076-sec-grant-log-ids-have-a-zero-high-half.md); §2.3) |
+| `2` | `ownerLogId` | bstr, 32 bytes | Same padding, and the same refusal ([ADR-0076](../adr/adr-0076-sec-grant-log-ids-have-a-zero-high-half.md)) |
 | `3` | `grant` (flags) | bstr, left-padded to 8 bytes | §3 |
 | `4` | `maxHeight` | uint, 64-bit | Entry ceiling; packed as 8 bytes (§4) |
 | `5` | `minGrowth` | uint, 64-bit | Packed as 8 bytes (§4) |
@@ -151,6 +151,12 @@ signed payload, and, separately:
   the signed preimage. The fixed widths are what make each field attributable
   (the authority question of [rules/platform.md](../rules/platform.md) P3), so
   a field off its width is refused although the concatenation matches.
+- **A log id with a non-zero high half.** Keys 1 and 2 carry a 16-byte UUID
+  in their low 16 bytes, and a non-zero byte in the high 16 is refused
+  ([ADR-0076](../adr/adr-0076-sec-grant-log-ids-have-a-zero-high-half.md)).
+  The zero bytes that begin a grant's pre-image keep it from being a
+  statement's data-hash input, which begins `d2 84`, so a statement's receipt
+  never proves a grant; and each log id has one wire form.
 - **Unreadable.** Fields that are absent, are not a byte string (an array of
   integers is not one) or are not deterministic CBOR cannot be read at those
   widths at all, and are refused for that reason.

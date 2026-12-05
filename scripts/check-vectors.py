@@ -96,7 +96,8 @@ def grant_fields_inner_hash(grant) -> bytes:
     """The inner hash of a payload-form grant map (keys 1-6), its fields at their fixed wire widths
     first: keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned integers, key 6 bytes.
     A field one byte off its width can concatenate to the signed preimage, so a width is checked, never
-    padded or truncated."""
+    padded or truncated. Keys 1 and 2 have a zero high 16 bytes (ADR-0076): a preimage that begins with
+    them cannot be a statement's data-hash input, which begins d2 84 (ADR-0072 D3)."""
     if not isinstance(grant, dict) or set(grant) != {1, 2, 3, 4, 5, 6}:
         raise Refused("grant_payload_mismatch", "the -65538 map does not hold exactly keys 1 to 6")
     for k in (1, 2, 3, 6):
@@ -105,6 +106,9 @@ def grant_fields_inner_hash(grant) -> bytes:
     for k, width in GRANT_FIELD_WIDTHS.items():
         if len(bytes(grant[k])) != width:
             raise Refused("grant_payload_mismatch", f"-65538 key {k} is {len(bytes(grant[k]))} bytes, not {width}")
+    for k in (1, 2):
+        if any(bytes(grant[k])[:16]):
+            raise Refused("grant_payload_mismatch", f"-65538 key {k} has a non-zero byte in its high 16")
     for k in (4, 5):
         if not isinstance(grant[k], int) or isinstance(grant[k], bool) or not 0 <= grant[k] < 1 << 64:
             raise Refused("grant_payload_mismatch", f"-65538 key {k} is not a uint64")

@@ -608,6 +608,72 @@ def fixture():
     grant_map_unordered = b"\xa6" + b"".join(enc(k) + enc(grant_map_decoded[k]) for k in (6, 5, 4, 3, 2, 1))
     wrong_payload = hashlib.sha256(b"not the inner hash of the grant fields").digest()
 
+    # ADR-0076: a grant's log ids (keys 1 and 2) have a zero high half. Each grant below is otherwise
+    # valid: its fields hash to the payload the owner signed, and its receipt verifies, so only that rule
+    # refuses it.
+    def grant_fields(changes: dict) -> dict:
+        """The grant's payload-form fields, keys 1 to 6, with `changes` (key: value) applied."""
+        f = {k: v if isinstance(v, int) else bytes(v) for k, v in grant_map_decoded.items()}
+        return {**f, **changes}
+
+    def inner_hash(f: dict) -> bytes:
+        return hashlib.sha256(f[1] + cv.pad_grant32(f[3]) + cv.u64_be(f[4]) + cv.u64_be(f[5]) + f[2] + f[6]).digest()
+
+    def appended_receipts(digests) -> list:
+        """Receipts for entries appended after the log's seven, in order, each with the next idtimestamp:
+        each leaf at its node index, proved to its peak in the longer log, the sealer's signature over it."""
+        more, at = [bytes.fromhex(e["leaf_hex"]) for e in entries], []
+        for n, d in enumerate(digests, len(entries)):
+            i = len(cv.mmr_nodes(more))
+            more.append(cv.leaf_value(i, ts_for(n), d))
+            at.append((i, ts_for(n)))
+        more_nodes = cv.mmr_nodes(more)
+        out = []
+        for i, ts in at:
+            path = [more_nodes[k] for k in cv.inclusion_proof_path(i, len(more_nodes) - 1)]
+            peak = cv.included_root(i, more_nodes[i], path)
+            out.append(receipt(ph, [proof(i, path, ts)], SEALER.sign(cv.sig_structure(ph, peak))))
+        return out
+
+    def owner_signed(f: dict, receipt_bytes: bytes) -> bytes:
+        """A Forestrie-Grant over fields `f`: the payload their inner hash, signed by the owner."""
+        payload = inner_hash(f)
+        return grant_artifact([receipt_bytes], payload=payload, fields=f,
+                              owner_sig=OWNER.sign(cv.sig_structure(grant_protected, payload)))
+
+    log_id32 = cv.pad_left(bytes.fromhex(GRANT["log_id_hex"]), 32)
+    high_log_id = grant_fields({1: b"\x01" + log_id32[1:]})
+    high_owner_log_id = grant_fields({2: b"\x01" + owner32[1:]})
+    # The last high byte: a check of bytes 0 to 14, or of byte 0 alone, accepts these.
+    last_high_log_id = grant_fields({1: log_id32[:15] + b"\x01" + log_id32[16:]})
+    last_high_owner_log_id = grant_fields({2: owner32[:15] + b"\x01" + owner32[16:]})
+    # The strict side: a UUID whose first byte, byte 16 of key 1, is non-zero (every real v4 or v7 UUID's
+    # is, almost always). A check that refuses byte 16 as well, such as `>> 120 == 0` or bytes 0 to 16, fails it.
+    uuid_ff_log_id = grant_fields({1: log_id32[:16] + b"\xff" + log_id32[17:]})
+
+    # A statement whose data-hash input (D2) is a grant's inner preimage (D3): its payload puts the zero
+    # high 24 bytes of the widened flags at preimage bytes 32 to 55, then the grant's flags, bounds and
+    # ownerLogId (high half zero), so the grant read from that input differs from a valid one in key 1,
+    # which begins d2 84, and in key 6, which is the statement's signature item. The two share an entry-digest, so one leaf and one receipt.
+    colliding_protected = enc({1: cv.ES256_ALG, 4: SIGNER.kid})
+    at = len(TAG18 + b"\x84" + enc(colliding_protected) + b"\xa0") + 2  # the payload's head is 2 bytes
+    colliding_payload = (b"\x00" * (32 - at) + b"\x00" * 24 + flags8 + cv.u64_be(GRANT["max_height"])
+                         + cv.u64_be(GRANT["min_growth"]) + owner32)
+    assert 24 <= len(colliding_payload) < 256
+    colliding = sign1(colliding_protected, colliding_payload, SIGNER, tagged=True)
+    preimage = cv.data_hash_input(cv.statement_envelope(colliding))
+    colliding_grant = grant_fields({1: preimage[:32], 3: preimage[56:64], 4: int.from_bytes(preimage[64:72], "big"),
+                                    5: int.from_bytes(preimage[72:80], "big"), 2: preimage[80:112], 6: preimage[112:]})
+    colliding_digest = cv.statement_entry_digest(colliding)
+    assert preimage[:2] == b"\xd2\x84" and not any(preimage[32:56]) and not any(colliding_grant[2][:16])
+    assert inner_hash(colliding_grant) == colliding_digest
+
+    (high_log_id_receipt, high_owner_log_id_receipt, colliding_receipt, last_high_log_id_receipt,
+     last_high_owner_log_id_receipt, uuid_ff_log_id_receipt) = appended_receipts(
+        [inner_hash(high_log_id), inner_hash(high_owner_log_id), colliding_digest,
+         inner_hash(last_high_log_id), inner_hash(last_high_owner_log_id), inner_hash(uuid_ff_log_id)])
+    colliding_signed = cv.statement_envelope(colliding)
+
     transparent_statements = [
         ("accept/statement-one-receipt", "statement", transparent([s3_receipt]),
          accept(receipt_index=0, entry_digest_hex=s3["entry_digest_hex"]),
@@ -731,6 +797,48 @@ def fixture():
          grant_artifact([grant_receipt], owner_sig=OWNER.sign(cv.sig_structure(grant_protected, wrong_payload))),
          reject("signature_invalid"),
          "the fields hash to the payload, but the owner's signature is over another payload"),
+        ("reject/grant-log-id-high-byte-01", "grant", owner_signed(high_log_id, high_log_id_receipt),
+         reject("grant_payload_mismatch"),
+         "logId (key 1) with 01 as its first byte, the UUID in its low 16 bytes as before; the payload is the "
+         "inner hash of these fields, signed by the owner, and the receipt verifies (the leaf appended after "
+         "the log's seven): a grant log id's high 16 bytes are zero (ADR-0076), so a verifier that checks only "
+         "the width accepts it, and decodes it to the UUID of accept/grant-one-receipt"),
+        ("reject/grant-owner-log-id-high-byte-01", "grant", owner_signed(high_owner_log_id, high_owner_log_id_receipt),
+         reject("grant_payload_mismatch"),
+         "ownerLogId (key 2) with 01 as its first byte, otherwise as reject/grant-log-id-high-byte-01: key 2 "
+         "sits mid-preimage, so it cannot make a collision, but the rule covers it so that each log id has one "
+         "wire form, and two signed grants never decode to the same fields (ADR-0076)"),
+        ("reject/grant-log-id-last-high-byte-01", "grant", owner_signed(last_high_log_id, last_high_log_id_receipt),
+         reject("grant_payload_mismatch"),
+         "logId (key 1) with 01 as byte 15, the last of its high 16, and zero elsewhere in the high half: a "
+         "verifier that checks only byte 0, or only bytes 0 to 14, accepts it, and decodes it to the UUID of "
+         "accept/grant-one-receipt (ADR-0076)"),
+        ("reject/grant-owner-log-id-last-high-byte-01", "grant",
+         owner_signed(last_high_owner_log_id, last_high_owner_log_id_receipt),
+         reject("grant_payload_mismatch"),
+         "ownerLogId (key 2) with 01 as byte 15, otherwise as reject/grant-log-id-last-high-byte-01: the same "
+         "over-lenient check on key 2 accepts it (ADR-0076)"),
+        ("accept/grant-log-id-uuid-first-byte-ff", "grant", owner_signed(uuid_ff_log_id, uuid_ff_log_id_receipt),
+         accept(receipt_index=0, entry_digest_hex=inner_hash(uuid_ff_log_id).hex()),
+         "logId (key 1) whose high 16 bytes are zero and whose UUID begins ff, so byte 16 is ff: the payload is "
+         "the inner hash of these fields, signed by the owner, and the receipt verifies (the leaf appended "
+         "after the log's seven). The rule refuses only the high 16 bytes (ADR-0076), so a check that also "
+         "refuses byte 16, such as logId >> 120 == 0 or bytes 0 to 16, refuses this grant and nearly every "
+         "real one"),
+        ("accept/statement-colliding-with-a-grant", "statement",
+         TAG18 + b"\x84" + colliding_signed["protected"] + enc({394: [colliding_receipt]}) + colliding_signed["payload"]
+         + colliding_signed["signature"],
+         accept(receipt_index=0, entry_digest_hex=colliding_digest.hex()),
+         "a statement signed by statement_signer, appended after the log's seven, with its receipt at 394: "
+         "its payload is crafted so that its data-hash input is also a grant's inner preimage "
+         "(reject/grant-colliding-with-a-statement). As a statement it is valid and accepted"),
+        ("reject/grant-colliding-with-a-statement", "grant", owner_signed(colliding_grant, colliding_receipt),
+         reject("grant_payload_mismatch"),
+         "a grant whose inner preimage is byte for byte the data-hash input of "
+         "accept/statement-colliding-with-a-grant, so its entry-digest is that statement's and the statement's "
+         "receipt is its receipt: logId (key 1) begins d2 84, and ownerLogId, the flags and the bounds are the "
+         "grant's; grantData is the statement's signature item. The owner's signature over the payload is valid, so only the zero high half rule (ADR-0076, "
+         "amending ADR-0072 D3) refuses it; without that rule, a statement's receipt proves a grant"),
     ]
 
     return {

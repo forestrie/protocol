@@ -34,11 +34,11 @@ we typically have 16-byte log IDs and 8-byte grant flags; they are **padded**
 for the inner preimage:
 
 - **idtimestamp**: 8 bytes, big-endian uint64, in ts-leaf-data after the version byte `0x01`.
-- **logId**: 32 bytes in inner preimage. 16-byte UUID is **left-padded** to 32 (leading zeros; value in least-significant bytes).
+- **logId**: 32 bytes in inner preimage. 16-byte UUID is **left-padded** to 32 (leading zeros; value in least-significant bytes). The high 16 bytes are zero; a verifier refuses otherwise ([ADR-0076](../adr/adr-0076-sec-grant-log-ids-have-a-zero-high-half.md)).
 - **grant**: 32 bytes in inner preimage. 8-byte grant flags go in the **low 8 bytes** (big-endian); high 24 bytes zero.
 - **maxHeight**: 8 bytes, big-endian uint64 (0 = no limit).
 - **minGrowth**: 8 bytes, big-endian uint64.
-- **ownerLogId**: 32 bytes in inner preimage. 16-byte UUID is **left-padded** to 32.
+- **ownerLogId**: 32 bytes in inner preimage. 16-byte UUID is **left-padded** to 32. The high 16 bytes are zero; a verifier refuses otherwise ([ADR-0076](../adr/adr-0076-sec-grant-log-ids-have-a-zero-high-half.md)).
 - **grantData**: variable length (opaque; e.g. signer key for first checkpoint).
 
 Concatenation is **without length prefixes** (Solidity `abi.encodePacked` style). Left-padding is used so that the original bytes occupy the least-significant (right) positions, consistent with big-endian layout for fixed-size fields. The **request** (GC_AUTH_LOG / GC_DATA_LOG) is **not** in the leaf; it is supplied at `publishCheckpoint` time.

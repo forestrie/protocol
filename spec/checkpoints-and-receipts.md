@@ -442,7 +442,10 @@ position and the sequencer's data.
   §4), an entry of an "other application" in the words of -01 §4.1.
 
 The two kinds cannot collide: a grant's pre-image begins with a left-padded
-log id (`0x00…`), a statement's data-hash input with `d2 84`.
+log id (`0x00…`), a statement's data-hash input with `d2 84`. Every verifier
+refuses a grant log id whose high 16 bytes are not zero
+([ADR-0076](../adr/adr-0076-sec-grant-log-ids-have-a-zero-high-half.md)), so
+the padding holds.
 
 **ts-leaf-data.** The sequencer fixes it at append and the proof carries it.
 In a Forestrie log it is exactly `0x01` followed by the 8-byte idtimestamp
@@ -529,7 +532,7 @@ the rule is stated (§1.3 and §4 above).
 | `chain_not_contiguous` | A relayed step's `tree-size-1` is not the previous step's `tree-size-2`, or the first step's is not the verifier's trusted base (§1.2) |
 | `shortest_form`, `key_order`, `duplicate_key`, `indefinite_length`, `key_beyond_int64`, `trailing_bytes` | The protected header's map or its labels break the rules of §1.3: a head not in shortest form, labels not in bytewise order, a label twice, an indefinite-length map or text label, an integer label outside int64, or bytes after the map. None applies inside a label's value |
 | `malformed`, `truncated` | The protected header is not a map, whatever its head holds, or it or a value in it is not well-formed CBOR (`malformed`); or an item, or a missing break, runs past the end of the header (`truncated`) (§1.3) |
-| `grant_payload_mismatch` | A Forestrie-Grant's `-65538` fields do not hash to its signed payload, or are absent, not a byte string, not deterministic CBOR, or off the fixed widths of the grant and leaf format (keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned 64-bit integers). The fields sit in the unprotected header and carry log authority, so a grant verifier checks their widths and recomputes the inner hash from them ([log-authority-and-grants.md](./log-authority-and-grants.md); ADR-0072 D3) |
+| `grant_payload_mismatch` | A Forestrie-Grant's `-65538` fields do not hash to its signed payload, or are absent, not a byte string, not deterministic CBOR, or off the fixed widths of the grant and leaf format (keys 1 and 2 exactly 32 bytes, key 3 exactly 8, keys 4 and 5 unsigned 64-bit integers), or key 1 or key 2 has a non-zero byte in its high 16 ([ADR-0076](../adr/adr-0076-sec-grant-log-ids-have-a-zero-high-half.md)). The fields sit in the unprotected header and carry log authority, so a grant verifier checks their widths and recomputes the inner hash from them ([log-authority-and-grants.md](./log-authority-and-grants.md); ADR-0072 D3) |
 
 Receipts of consistency keep the form [ADR-0066](../adr/adr-0066-sec-signed-checkpoint-size.md)
 D1 to D8 specify, unchanged, with the `vds` comparison of ADR-0072 D7 added

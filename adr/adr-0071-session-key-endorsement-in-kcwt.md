@@ -152,6 +152,12 @@ ADR-0065 §4 and §5 stand. Only where the endorsement is read from changes:
 - **An endorsement anywhere else is refused.** Label 13 in the unprotected
   header, or `-65801` in either bucket, is `endorsement_invalid`. Admission
   never falls back to the `grantData` binding.
+
+  > **Amended 2026-12-05 by [ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md).**
+  > Only `-65801` in the protected header is still refused. An unprotected
+  > `kcwt`, or `-65801` in the unprotected header, is neither read nor
+  > refused: it is not committed, so it is no endorsement, and an entry
+  > with one falls to the `grantData` binding as an entry without it does.
 - **The checks are unchanged.** The endorsement verifies under the
   `grantData` root (`kid` equals the root's x). User verification is
   required iff the grant sets `GF_REQUIRES_USER_VERIFICATION`. The window

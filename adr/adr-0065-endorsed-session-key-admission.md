@@ -103,6 +103,12 @@ endorsed-leaf = COSE_Sign1<
   be reused**: a `-65800` entry on a plain-ES256 leaf is a fail-closed
   rejection by the `@forestrie/encoding` envelope branch
   (`unexpected_webauthn_envelope`), never an endorsement.
+
+  > **Amended 2026-12-05 by [ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md).**
+  > For a log entry the `-65800` label in the unprotected header is neither
+  > read nor refused, so `unexpected_webauthn_envelope` is no longer a
+  > log-entry reason. An entry whose own `alg` is `-65800` is still
+  > refused.
 - The endorsement is a COSE Sign1 in its own right (§3), embedded as
   bytes. It is **not** covered by the leaf's signature (unprotected),
   and does not need to be: it is self-authenticating under the passkey

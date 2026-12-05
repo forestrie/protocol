@@ -43,6 +43,11 @@ session-key endorsement label (`-65801`) has to say it is not the envelope.
 3. An envelope under `-65800` in an unprotected header is legal only when the
    protected algorithm is `ALG_ES256_WEBAUTHN`; under any other algorithm it
    is refused before signature work, per the fail-closed rules.
+
+   > **Amended 2026-12-05 by [ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md).**
+   > This refusal now holds for delegation certificates and delegation
+   > proofs only. In a log entry the unprotected `-65800` is neither read
+   > nor refused.
 4. The specification describes this as the convention in force, not as a bug.
    [spec/label-registry.md](../spec/label-registry.md) §4 states the cost.
 

@@ -58,8 +58,9 @@ the root, and the contract refuses it when the root grant's `logId` is any
 other id. A root approved for one instance therefore bootstraps no other,
 and instances may share a bootstrap key
 ([ADR-0078](../adr/adr-0078-sec-root-log-id-derived-from-instance-address.md)).
-The -00 instance is the exception: it keeps its root log id,
-`keccak256("authority-log")`.
+The -00 instances are the exception: the contract's root log id is
+`keccak256("authority-log")`, kept apart from their forests' root log id,
+which a -00 genesis document's `-68010` carries.
 
 ### 1.1 The forest genesis document
 
@@ -75,7 +76,7 @@ contents are what the contract's constructor bound.
 | `-68015` | bootstrap public key | bstr | 64-byte `x‖y` under ES256; 20-byte address under KS256 |
 | `-68011` | contract address | bstr, 20 bytes | The instance the forest anchors to |
 | `-68013` | chain id | tstr | Decimal EIP-155 chain id |
-| `-68010` | root log id | bstr, 32 bytes | Optional; when present must equal the forest's root authority log id in padded wire form, which §1 derives from `-68011` for a -01 instance of either variant |
+| `-68010` | root log id | bstr, 32 bytes | Optional; when present is the forest's root log id in padded wire form. For a -01 instance of either variant it is also the contract's root log id, which §1 derives from `-68011` |
 | `-68016` | contract variant | tstr | Optional; present only when the instance is not the immutable variant |
 | `-68017` | deployer | bstr, 20 bytes | Required exactly when `-68016` is present |
 

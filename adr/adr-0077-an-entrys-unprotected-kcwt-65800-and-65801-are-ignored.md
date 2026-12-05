@@ -74,7 +74,8 @@ the same entry. The standards leave the choice to the service:
 3. **Amendments, for log entries only.** D1 replaces ADR-0067 D3's refusal
    of an envelope under another algorithm, ADR-0065 §2's rejection of a
    `-65800` entry on a plain-ES256 leaf, and ADR-0071 D4's refusal of `kcwt`
-   in the unprotected header and of `-65801` there. ADR-0071 D4's refusal of
+   in the unprotected header and of `-65801` there, and so ADR-0071 D6's
+   refusal of a version 2 endorsement at `-65801`. ADR-0071 D4's refusal of
    `-65801` in the protected header stands. ADR-0071 D1's "An endorsed
    entry's unprotected header is empty" describes what Forestrie writes,
    not a rule admission enforces: an endorsed entry with an unprotected
@@ -90,8 +91,9 @@ the same entry. The standards leave the choice to the service:
   envelope rode unprotected and were committed. In -01 nothing in the
   unprotected header is committed, so a token there endorses nothing and
   the refusals guard nothing. Components that still write the -00
-  placement are being cut over; [implementation status](../spec/implementation-status.md)
-  records which.
+  placement are being cut over, and until then a session-key-signed -00
+  entry is refused as `signer_mismatch`, not `endorsement_invalid`;
+  [implementation status](../spec/implementation-status.md) records which.
 - `unexpected_webauthn_envelope` is no longer a log-entry reason. It stays
   for delegation certificates.
 - The -01 vectors pin that the labels are not refused. `statements` accepts an ES256 entry with a

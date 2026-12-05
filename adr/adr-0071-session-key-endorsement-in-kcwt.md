@@ -165,6 +165,12 @@ ADR-0065 §4 and §5 stand. Only where the endorsement is read from changes:
   check runs on every request, outside any cache.
 - **The reasons are unchanged.** `endorsement_invalid` now also covers a
   wrong `typ`, a version 2 token and a misplaced endorsement.
+
+  > **Amended 2026-12-05 by [ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md).**
+  > A version 2 endorsement at unprotected `-65801` is no longer read,
+  > so it is not refused as `endorsement_invalid`. A session-key-signed
+  > -00 entry carrying one falls to the `grantData` binding and is
+  > refused as `signer_mismatch`.
 - **Offline verification** keeps its four stages and reads the endorsement
   from protected label 13 of the exact registered bytes.
 
@@ -184,6 +190,12 @@ that adopts the MMR profile's statement digest, which already resets the
 logs it touches. Existing passkey-rooted logs re-onboard with a version 3
 endorsement. Entries sequenced before the cutover are not re-verified under
 this decision.
+
+> **Amended 2026-12-05 by [ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md).**
+> Admission no longer refuses a version 2 endorsement at unprotected
+> `-65801`: the label is not read. A session-key-signed -00 entry that
+> carries one is refused as `signer_mismatch`, and a root-signed entry
+> with a stale version 2 token is admitted. Authority is unchanged.
 
 ## Consequences
 

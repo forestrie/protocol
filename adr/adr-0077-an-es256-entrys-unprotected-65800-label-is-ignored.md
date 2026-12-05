@@ -5,7 +5,7 @@ status: accepted
 created: 2026-12-05
 updated: 2026-12-05
 categories: [WIRE-FORMAT, VERIFICATION, ADMISSION]
-amends: [adr-0067-webauthn-envelope-label-shares-the-algorithm-number, adr-0065-endorsed-session-key-admission, adr-0072-mmr-profile-01-adoption]
+amends: [adr-0067-webauthn-envelope-label-shares-the-algorithm-number, adr-0065-endorsed-session-key-admission]
 ---
 
 # ADR-0077: An ES256 entry's unprotected -65800 label is ignored

@@ -1,9 +1,9 @@
 ---
 id: platform
 title: Platform invariants
-version: 3.0.0
+version: 4.0.0
 created: 2026-09-12
-amended: 2026-12-02
+amended: 2026-12-05
 ---
 
 # Platform invariants
@@ -170,11 +170,15 @@ through its genesis document; the instance's bootstrap key is **set once at
 construction and immutable**; and a log id belongs to exactly one forest,
 enforced at registration. A checkpoint signature asserts the accumulator and
 the size it is the accumulator of; it is the **contract** that binds the
-checkpoint to the instance, by enforcing consistency with the anchored state
-— the signature itself names no instance, chain or log. **Why:** this 1:1
-binding is what authority resolution and permissionless per-forest publishing
-key off — and what blocks logId reuse across forests.
-[log-authority-and-grants.md](../spec/log-authority-and-grants.md) §1 and §1.1
+checkpoint to the instance, by enforcing consistency with the anchored state,
+and, in the -01 contracts (univocity v0.7.0 on), binds the root's first
+checkpoint by its log id, which must be derived from the instance's own
+address (the -00 instance keeps its own) — the signature itself names no
+instance, chain or log. **Why:** this 1:1 binding is what authority
+resolution and permissionless per-forest publishing key off — and what
+blocks logId reuse across forests.
+[ADR-0078](../adr/adr-0078-sec-root-log-id-derived-from-instance-address.md)
+· [log-authority-and-grants.md](../spec/log-authority-and-grants.md) §1 and §1.1
 · [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md) §1.3
 · [key-custody-and-choice.md](../spec/key-custody-and-choice.md) §1
 · [glossary.md](../glossary.md) (forest uniqueness).

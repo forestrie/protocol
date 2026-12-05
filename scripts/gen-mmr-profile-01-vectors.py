@@ -297,9 +297,10 @@ def statements():
          "code point (U+00E9) that neither chunk holds: each chunk is a text string and is checked on its own"),
         ("reject/webauthn-alg", webauthn, reject("webauthn_entry_unsupported"),
          "an entry whose own alg is -65800: its signer could not be verified from committed bytes (D4)"),
-        ("accept/unprotected-label-65800", sign1(prot_content, b"log entry 1", SIGNER, {cv.WEBAUTHN_ALG: b""}),
+        ("accept/unprotected-label-65800", sign1(prot_content, b"log entry 1", SIGNER, {cv.WEBAUTHN_ALG: [bytes(37), b'{"type":"webauthn.get"}']}),
          accept(entry_digest_hex=digest),
-         "the same ES256 statement with the integer label -65800 in its unprotected header: D4 refuses only an "
+         "the same ES256 statement with the integer label -65800 in its unprotected header, holding a well-formed "
+         "envelope [37 zero bytes, clientDataJSON]: D4 refuses only an "
          "entry whose own alg is -65800, and ignores every other unprotected label, this one included, so it is "
          "admitted with the entry-digest of accept/untagged and its signature verifies"),
     ]

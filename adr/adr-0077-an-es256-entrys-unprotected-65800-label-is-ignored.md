@@ -58,8 +58,9 @@ admit.
 
 ## Consequences
 
-- A verifier that ignores the label passes `accept/unprotected-label-65800`;
-  one that refuses it fails that row.
+- A verifier that ignores the label passes `accept/unprotected-label-65800`,
+  whose label holds a well-formed envelope; one that refuses an envelope
+  under plain ES256 fails that row.
 - Nothing the label carries can change what the log commits, so ignoring it
   adds no attack surface that D4's other ignored labels lack.
 - The `unexpected_webauthn_envelope` rejection of ADR-0065 §2 is not part of

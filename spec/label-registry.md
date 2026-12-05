@@ -103,7 +103,7 @@ wire format is specified in [log-authority-and-grants.md](./log-authority-and-gr
 | Label | Name | Display name | Type | Meaning | Declared in |
 |---|---|---|---|---|---|
 | `-68009` | genesis version | `forest genesis version` | uint | Schema version; `2` is the only version written | canopy `packages/libs/receipt-verify/src/forest-genesis-labels.ts`; arbor `services/univocity/src/genesis_labels.go` |
-| `-68010` | bootstrap log id | `bootstrap log id` | bstr, 32 bytes | The id of the forest's root authority log, in the padded 32-byte wire form (the 16-byte UUID in the low bytes) | same |
+| `-68010` | bootstrap log id | `bootstrap log id` | bstr, 32 bytes | The id of the forest's root authority log, in the padded 32-byte wire form; for every variant, the id [log-authority-and-grants.md](./log-authority-and-grants.md) §1 derives from `-68011` | same |
 | `-68011` | univocity address | `univocity address` | bstr, 20 bytes | The anchoring contract's address | same |
 | `-68012` | legacy chain ids | `legacy chain ids` | array of uint | **Retired.** A version-2 document must not carry it; a decoder rejects it | canopy `packages/apps/canopy-api/src/forest/forest-genesis-labels.ts`; arbor `services/univocity/src/genesis_labels.go` |
 | `-68013` | chain id | `chain id` | tstr | The EIP-155 chain id as a **decimal text string** | canopy `packages/libs/receipt-verify/src/forest-genesis-labels.ts`; arbor `services/univocity/src/genesis_labels.go` |

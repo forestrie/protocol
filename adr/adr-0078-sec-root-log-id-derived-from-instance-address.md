@@ -6,6 +6,7 @@ created: 2026-12-05
 updated: 2026-12-05
 categories: [SECURITY, AUTHORITY, UNIVOCITY]
 amends: [adr-0072-mmr-profile-01-adoption]
+supersedes: ["devdocs:ADR-0042"]
 decisions: [adr-0076-sec-grant-log-ids-have-a-zero-high-half]
 ---
 
@@ -14,8 +15,9 @@ decisions: [adr-0076-sec-grant-log-ids-have-a-zero-high-half]
 Binds a contract instance's root authority log to that instance, so a root
 approval bootstraps exactly one instance. It amends decision D8 of
 [ADR-0072](./adr-0072-mmr-profile-01-adoption.md): the -01 instances D8
-deploys refuse a root log id not derived from their own address. Robin
-ruled it on 2026-12-05.
+deploys refuse a root log id not derived from their own address. It
+supersedes decisions 1 and 2 of devdocs ADR-0042, so both contract
+variants run from address to log id. Robin ruled it on 2026-12-05.
 
 ## Context
 
@@ -42,13 +44,20 @@ across instances, a persistent party can send an earlier instance's
 approved root to each new instance as soon as it exists, and capture every
 redeploy.
 
+The upgradeable variant runs the other way today. devdocs ADR-0042 puts its
+counterfactual proxy at a CREATE3 address whose salt takes the root log id,
+so the address follows from the log id. Checked against the contract's own
+address, which behind the proxy is the proxy's, such a forest's root log id
+matches only at a fixed point: a 128-bit search.
+
 ## Decision
 
 1. **The derivation.** An instance's root authority log id is the first
    16 bytes of the instance's address, left-padded to 32 bytes:
    `bytes32(uint256(uint160(instance)) >> 32)`. The instance address is the
-   one the forest's genesis document records (`-68011`); for the
-   upgradeable variant it is the proxy's. For the address
+   one the forest's genesis document records (`-68011`). The derivation
+   applies to both contract variants; for the upgradeable variant the
+   instance is the proxy. For the address
    `0x00112233445566778899aabbccddeeff01234567` the root log id is 16 zero
    bytes followed by `00112233445566778899aabbccddeeff`:
    `0x0000000000000000000000000000000000112233445566778899aabbccddeeff`.
@@ -63,6 +72,11 @@ redeploy.
    id (`-68010`), when present, equals the derived id.
 4. **From the -01 cutover.** The -01 instances that ADR-0072 D8 deploys
    enforce it. The -00 instance keeps its root log id.
+5. **One direction for both variants.** The upgradeable variant's
+   counterfactual CREATE3 salt does not take the root log id. Its root log
+   id is derived from the predicted proxy address, which depends only on
+   the deployer and the salt, so the id is still known before deploy. This
+   supersedes decisions 1 and 2 of devdocs ADR-0042.
 
 ## Consequences
 
@@ -83,6 +97,10 @@ redeploy.
   first 16 bytes of a chosen one: a 128-bit search.
 - Tooling that took the root log id as an input derives it from the
   instance address instead.
+- A counterfactual upgradeable forest built with devdocs ADR-0042's v1
+  salt, which takes the log id, cannot bootstrap on the -01 contracts
+  (univocity v0.7.0 on): its log id is not the one derived from its proxy.
+  The deploy tooling moves to a CREATE3 salt that does not take the log id.
 - The contract gains one comparison, on the first checkpoint only.
 - [P14](../rules/platform.md) states how the root's first checkpoint is
   bound to its instance, from rules version 4.0.0, and
@@ -104,6 +122,10 @@ redeploy.
 - **Accepting the race.** Rejected: with a shared signer, a persistent
   party captures every redeploy, so each instance would need its own
   bootstrap key.
+- **The upgradeable variant binds its root at `initialize`.** Rejected: a
+  second root-binding rule beside D2, and a contract and ABI change.
+- **Exempting the upgradeable variant.** Rejected: it reopens cross-instance
+  replay for upgradeable forests that share a bootstrap key.
 
 ## References
 
@@ -114,3 +136,5 @@ redeploy.
   §1.1.
 - [Label registry](../spec/label-registry.md) §2.3, `-68010` and `-68011`.
 - [Platform rules](../rules/platform.md) P6 and P14.
+- devdocs ADR-0042, the counterfactual upgradeable address; decisions 1
+  and 2 superseded.

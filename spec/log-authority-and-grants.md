@@ -73,7 +73,7 @@ contents are what the contract's constructor bound.
 | `-68015` | bootstrap public key | bstr | 64-byte `x‖y` under ES256; 20-byte address under KS256 |
 | `-68011` | contract address | bstr, 20 bytes | The instance the forest anchors to |
 | `-68013` | chain id | tstr | Decimal EIP-155 chain id |
-| `-68010` | root log id | bstr, 32 bytes | Optional; when present must equal the forest's root authority log id in padded wire form, which §1 derives from `-68011` |
+| `-68010` | root log id | bstr, 32 bytes | Optional; when present must equal the forest's root authority log id in padded wire form, which §1 derives from `-68011` for every variant |
 | `-68016` | contract variant | tstr | Optional; present only when the instance is not the immutable variant |
 | `-68017` | deployer | bstr, 20 bytes | Required exactly when `-68016` is present |
 

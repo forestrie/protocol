@@ -61,7 +61,7 @@ univocity's root-bootstrap scripts hard-code that value as the root grant's
    non-zero byte in its high 16 is refused with `grant_payload_mismatch`, as
    a field off its fixed width is. That covers offline verification,
    admission, the univocity contract (on the `logId` and `ownerLogId` it
-   rebuilds the leaf from) and arbor through its grant codec.
+   rebuilds the leaf from) and arbor where it decodes grants.
 3. **From the -01 cutover.** The -01 contract instances that ADR-0072 D8
    deploys take a root log id with a zero high half. The -00 instance keeps
    its own root log id; its grants are verified only by the pinned -00

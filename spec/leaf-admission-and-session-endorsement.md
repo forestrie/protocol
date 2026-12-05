@@ -261,6 +261,9 @@ conformance vectors pin it:
 
 1. the strict envelope (§5.5);
 2. the entry's own algorithm (§5.5);
+2a. the retired `-65801` in the protected header, refused as
+   `endorsement_invalid` (§5.3), after the whole protected header has been
+   read as valid and before the signer is resolved;
 3. the signer source and the endorsement (§5.1 to §5.3).
 
 ### 5.1 Exactly one signer source

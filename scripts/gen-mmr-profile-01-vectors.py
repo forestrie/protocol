@@ -344,6 +344,17 @@ def statements():
          "signed by statement_signer: the protected header is committed, and an endorsement there counts only "
          "at kcwt, so it is refused (ADR-0071 D4, kept by ADR-0077), after the strict envelope and the alg "
          "check (leaf-admission §5.0)"),
+        ("reject/webauthn-alg-and-protected-label-65801",
+         sign1(enc({1: cv.WEBAUTHN_ALG, 4: SIGNER.kid, -65801: enc(token)}), b"log entry 1", SIGNER),
+         reject("webauthn_entry_unsupported"),
+         "alg -65800 and the retired -65801 together in the protected header: the alg rule comes first "
+         "(leaf-admission §5.0), so the entry is refused for its alg, not as endorsement_invalid"),
+        ("reject/protected-duplicate-label-and-label-65801",
+         b"\x84" + bstr_raw(b"\xa4" + prot_content[1:] + b"\x3a\x00\x01\x01\x08" + enc(enc(token)) + b"\x01\x26")
+         + b"\xa0" + payload_item + sig_item, reject("protected_header_invalid"),
+         "-65801 followed by label 1 a second time: the protected header is read whole and must be valid "
+         "before -65801 is refused, so the entry is refused as protected_header_invalid, not as "
+         "endorsement_invalid, and a verifier that stops at the -65801 label fails"),
     ]
     return [{"name": n, "statement_hex": b.hex(), "expect": e, "note": note} for n, b, e, note in rows]
 

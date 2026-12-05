@@ -181,7 +181,8 @@ across forests.
 · [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md) §1.3
 · [key-custody-and-choice.md](../spec/key-custody-and-choice.md) §1
 · [glossary.md](../glossary.md) (forest uniqueness).
-**Enforced-by:** test:arbor/services/univocity/src/resolve_test.go, review
+**Enforced-by:** test:arbor/services/univocity/src/resolve_test.go, review (the
+derived-root clause is review-only until the univocity tests of FOR-791 land)
 
 ### P15 — Published artifacts declare their own cache policy; completeness decides immutability
 The forest genesis document and complete massifs are `immutable`; the head

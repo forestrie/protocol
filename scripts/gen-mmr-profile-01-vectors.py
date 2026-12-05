@@ -649,6 +649,9 @@ def fixture():
     log_id32 = cv.pad_left(bytes.fromhex(GRANT["log_id_hex"]), 32)
     high_log_id = grant_fields({1: b"\x01" + log_id32[1:]})
     high_owner_log_id = grant_fields({2: b"\x01" + owner32[1:]})
+    # The last high byte: a check of bytes 0 to 14, or of byte 0 alone, accepts these.
+    last_high_log_id = grant_fields({1: log_id32[:15] + b"\x01" + log_id32[16:]})
+    last_high_owner_log_id = grant_fields({2: owner32[:15] + b"\x01" + owner32[16:]})
 
     # A statement whose data-hash input (D2) is a grant's inner preimage (D3): its payload puts the zero
     # high 24 bytes of the widened flags at preimage bytes 32 to 55, then the grant's flags, bounds and
@@ -667,8 +670,10 @@ def fixture():
     assert preimage[:2] == b"\xd2\x84" and not any(preimage[32:56]) and not any(colliding_grant[2][:16])
     assert inner_hash(colliding_grant) == colliding_digest
 
-    high_log_id_receipt, high_owner_log_id_receipt, colliding_receipt = appended_receipts(
-        [inner_hash(high_log_id), inner_hash(high_owner_log_id), colliding_digest])
+    (high_log_id_receipt, high_owner_log_id_receipt, colliding_receipt, last_high_log_id_receipt,
+     last_high_owner_log_id_receipt) = appended_receipts(
+        [inner_hash(high_log_id), inner_hash(high_owner_log_id), colliding_digest,
+         inner_hash(last_high_log_id), inner_hash(last_high_owner_log_id)])
     colliding_signed = cv.statement_envelope(colliding)
 
     transparent_statements = [
@@ -805,6 +810,16 @@ def fixture():
          "ownerLogId (key 2) with 01 as its first byte, otherwise as reject/grant-log-id-high-byte-01: key 2 "
          "sits mid-preimage, so it cannot make a collision, but the rule covers it so that each log id has one "
          "wire form, and two signed grants never decode to the same fields (ADR-0076)"),
+        ("reject/grant-log-id-last-high-byte-01", "grant", owner_signed(last_high_log_id, last_high_log_id_receipt),
+         reject("grant_payload_mismatch"),
+         "logId (key 1) with 01 as byte 15, the last of its high 16, and zero elsewhere in the high half: a "
+         "verifier that checks only byte 0, or only bytes 0 to 14, accepts it, and decodes it to the UUID of "
+         "accept/grant-one-receipt (ADR-0076)"),
+        ("reject/grant-owner-log-id-last-high-byte-01", "grant",
+         owner_signed(last_high_owner_log_id, last_high_owner_log_id_receipt),
+         reject("grant_payload_mismatch"),
+         "ownerLogId (key 2) with 01 as byte 15, otherwise as reject/grant-log-id-last-high-byte-01: the same "
+         "over-lenient check on key 2 accepts it (ADR-0076)"),
         ("accept/statement-colliding-with-a-grant", "statement",
          TAG18 + b"\x84" + colliding_signed["protected"] + enc({394: [colliding_receipt]}) + colliding_signed["payload"]
          + colliding_signed["signature"],

@@ -75,7 +75,8 @@ endorsed-entry = COSE_Sign1<
   `kcwt` is `COSE_Messages`.
 - The entry's signature covers the endorsement, and any statement digest
   over the protected header commits it, including the MMR profile's.
-- An endorsed entry's unprotected header is empty.
+- An endorsed entry's unprotected header is empty, as Forestrie writes it;
+  admission does not require it ([ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md) D3).
 - The entry's signature profile is otherwise unchanged. Entry types that
   carry CWT Claims (label 15), such as the delegated-spend statements, keep
   them.
@@ -152,12 +153,24 @@ ADR-0065 §4 and §5 stand. Only where the endorsement is read from changes:
 - **An endorsement anywhere else is refused.** Label 13 in the unprotected
   header, or `-65801` in either bucket, is `endorsement_invalid`. Admission
   never falls back to the `grantData` binding.
+
+  > **Amended 2026-12-05 by [ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md).**
+  > Only `-65801` in the protected header is still refused. An unprotected
+  > `kcwt`, or `-65801` in the unprotected header, is neither read nor
+  > refused: it is not committed, so it is no endorsement, and an entry
+  > with one falls to the `grantData` binding as an entry without it does.
 - **The checks are unchanged.** The endorsement verifies under the
   `grantData` root (`kid` equals the root's x). User verification is
   required iff the grant sets `GF_REQUIRES_USER_VERIFICATION`. The window
   check runs on every request, outside any cache.
 - **The reasons are unchanged.** `endorsement_invalid` now also covers a
   wrong `typ`, a version 2 token and a misplaced endorsement.
+
+  > **Amended 2026-12-05 by [ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md).**
+  > A version 2 endorsement at unprotected `-65801` is no longer read,
+  > so it is not refused as `endorsement_invalid`. A session-key-signed
+  > -00 entry carrying one falls to the `grantData` binding and is
+  > refused as `signer_mismatch`.
 - **Offline verification** keeps its four stages and reads the endorsement
   from protected label 13 of the exact registered bytes.
 
@@ -177,6 +190,12 @@ that adopts the MMR profile's statement digest, which already resets the
 logs it touches. Existing passkey-rooted logs re-onboard with a version 3
 endorsement. Entries sequenced before the cutover are not re-verified under
 this decision.
+
+> **Amended 2026-12-05 by [ADR-0077](./adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md).**
+> Admission no longer refuses a version 2 endorsement at unprotected
+> `-65801`: the label is not read. A session-key-signed -00 entry that
+> carries one is refused as `signer_mismatch`, and a root-signed entry
+> with a stale version 2 token is admitted. Authority is unchanged.
 
 ## Consequences
 

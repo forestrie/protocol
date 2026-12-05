@@ -15,4 +15,5 @@
 | [adr-0074-strict-statement-protected-headers-and-the-scope-of-low-s](adr-0074-strict-statement-protected-headers-and-the-scope-of-low-s.md) | Strict statement protected headers and the scope of low-s | accepted |
 | [adr-0075-receipt-header-values-are-stepped-over](adr-0075-receipt-header-values-are-stepped-over.md) | Receipt header values are stepped over, not checked | accepted |
 | [adr-0076-sec-grant-log-ids-have-a-zero-high-half](adr-0076-sec-grant-log-ids-have-a-zero-high-half.md) | Grant log ids have a zero high half | accepted |
+| [adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored](adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md) | An entry's unprotected kcwt, -65800 and -65801 are ignored | accepted |
 <!-- dox:index:end -->

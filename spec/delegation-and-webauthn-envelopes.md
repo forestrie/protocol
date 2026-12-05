@@ -315,24 +315,40 @@ These hold in every implementation and in both directions.
    `ALG_ES256_WEBAUTHN` rejects it — it never attempts a plain ES256 verify.
 2. **Missing or malformed envelope under the WebAuthn algorithm is a
    verification failure**, never a fallback to plain verify.
-3. **An envelope entry in the unprotected header is rejected under any other
-   algorithm.** Algorithm-specific material under an algorithm that defines
-   none is evidence of confusion, never something to ignore.
+3. **In a delegation certificate or proof, an envelope entry in the
+   unprotected header is rejected under any other algorithm.**
+   Algorithm-specific material under an algorithm that defines none is
+   evidence of confusion there, never something to ignore. A log entry is
+   the exception, below.
 
    The rule is scoped to the **unprotected header**, which is where both
    off-chain implementations look and the only place the envelope is ever
-   written. It applies to *every* other algorithm — plain ES256, KS256, and
-   algorithms the verifier does not implement — and the check runs **before**
-   any signature work, so an unsupported algorithm carrying an envelope is
+   written. For certificates and proofs it applies to *every* other
+   algorithm — plain ES256, KS256, and algorithms the verifier does not
+   implement — and the check runs **before** any signature work, so an unsupported algorithm carrying an envelope is
    still refused for the envelope. Off-chain this is
    `unexpected_webauthn_envelope`; on-chain it is a revert on non-empty
    `algData`, likewise applied before the ES256 verify.
+
+   **Exception: a log entry's unprotected header.** For a log entry whose
+   own `alg` is not `-65800`, admission and offline verification neither
+   read nor refuse the label there
+   ([ADR-0077](../adr/adr-0077-an-entrys-unprotected-kcwt-65800-and-65801-are-ignored.md);
+   [leaf admission](./leaf-admission-and-session-endorsement.md) §4). A log
+   entry's unprotected header is not committed, and the entry is never
+   verified by an envelope there, so it changes nothing the log commits. An
+   entry whose own `alg` is `-65800` is still refused, with
+   `webauthn_entry_unsupported`
+   ([ADR-0072](../adr/adr-0072-mmr-profile-01-adoption.md) D4). Delegation
+   certificates and delegation proofs keep the refusal above, because their
+   envelope is read: it holds the assertion they are verified by.
 
    A verifier that also inspected the *protected* header for a stray envelope
    entry would be free to do so, but neither implementation does, and a
    protected-header entry would in any case change the `Sig_structure` and so
    fail the signature. The unprotected header is the only slot where the
-   material can ride undetected, which is exactly why the rule lives there.
+   material can ride undetected, which is exactly why the rule lives there
+   for certificates and proofs.
 4. **Policy flags must be consumed by the algorithm.** If the grant sets bits
    in the algorithm-policy band that the supplied algorithm does not consume,
    the publish reverts. Only `ALG_ES256_WEBAUTHN` consumes the

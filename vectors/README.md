@@ -139,7 +139,7 @@ error type.
 | `envelope_not_shortest_form` | `statements` | an indefinite length or a head longer than it needs in the outer COSE_Sign1, such as the array head `98 04` (D2) |
 | `envelope_malformed` | `statements`, `transparent_statements` | any other fault of the outer structure: not four elements, an element of the wrong type, a tag other than 18, trailing or missing bytes (D2); for a transparent statement, also an unprotected header the verifier cannot read for 394, such as one holding text that is not UTF-8 |
 | `protected_header_invalid` | `statements` | a protected header that is not valid CBOR (D2): it must be a map whose labels are integers or text strings (a simple value such as `true`, a float, a byte string or a tag is not a label), every text string in it valid UTF-8, nothing nested deeper than 16 (a label's value is depth 0, and each item a container or tag holds is one deeper, as ADR-0072 D6 and KAT-39's depth rows count it), and no label twice; head lengths and key order inside it are the signer's |
-| `webauthn_entry_unsupported` | `statements` | an entry whose own `alg` is `-65800` (D4) |
+| `webauthn_entry_unsupported` | `statements` | an entry whose own `alg` is `-65800` (D4); `-65800` as a label in an ES256 entry's unprotected header is ignored, as every other unprotected label is (`accept/unprotected-label-65800`) |
 | `path_too_long` | `inclusion_receipts`, `path_bounds` | `index_height(index) + len(path) > 62` (D10.4) |
 | `incomplete_tree_size` | `inclusion_paths` | the tree size is not a complete MMR size (D10.6) |
 | `vds_unsupported` | `inclusion_receipts` | `vds` absent, or not 3 (D7) |

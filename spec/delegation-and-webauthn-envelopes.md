@@ -315,15 +315,17 @@ These hold in every implementation and in both directions.
    `ALG_ES256_WEBAUTHN` rejects it — it never attempts a plain ES256 verify.
 2. **Missing or malformed envelope under the WebAuthn algorithm is a
    verification failure**, never a fallback to plain verify.
-3. **An envelope entry in the unprotected header is rejected under any other
-   algorithm.** Algorithm-specific material under an algorithm that defines
-   none is evidence of confusion, never something to ignore.
+3. **In a delegation certificate or proof, an envelope entry in the
+   unprotected header is rejected under any other algorithm.**
+   Algorithm-specific material under an algorithm that defines none is
+   evidence of confusion there, never something to ignore. A log entry is
+   the exception, below.
 
    The rule is scoped to the **unprotected header**, which is where both
    off-chain implementations look and the only place the envelope is ever
-   written. It applies to *every* other algorithm — plain ES256, KS256, and
-   algorithms the verifier does not implement — and the check runs **before**
-   any signature work, so an unsupported algorithm carrying an envelope is
+   written. For certificates and proofs it applies to *every* other
+   algorithm — plain ES256, KS256, and algorithms the verifier does not
+   implement — and the check runs **before** any signature work, so an unsupported algorithm carrying an envelope is
    still refused for the envelope. Off-chain this is
    `unexpected_webauthn_envelope`; on-chain it is a revert on non-empty
    `algData`, likewise applied before the ES256 verify.
@@ -345,7 +347,8 @@ These hold in every implementation and in both directions.
    entry would be free to do so, but neither implementation does, and a
    protected-header entry would in any case change the `Sig_structure` and so
    fail the signature. The unprotected header is the only slot where the
-   material can ride undetected, which is exactly why the rule lives there.
+   material can ride undetected, which is exactly why the rule lives there
+   for certificates and proofs.
 4. **Policy flags must be consumed by the algorithm.** If the grant sets bits
    in the algorithm-policy band that the supplied algorithm does not consume,
    the publish reverts. Only `ALG_ES256_WEBAUTHN` consumes the

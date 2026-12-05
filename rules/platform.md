@@ -171,11 +171,12 @@ construction and immutable**; and a log id belongs to exactly one forest,
 enforced at registration. A checkpoint signature asserts the accumulator and
 the size it is the accumulator of; it is the **contract** that binds the
 checkpoint to the instance, by enforcing consistency with the anchored state,
-and binds the root's first checkpoint by its log id, which must be derived
-from the instance's own address — the signature itself names no instance,
-chain or log. **Why:** this 1:1 binding is what authority resolution and
-permissionless per-forest publishing key off — and what blocks logId reuse
-across forests.
+and, in the -01 contracts (univocity v0.7.0 on), binds the root's first
+checkpoint by its log id, which must be derived from the instance's own
+address (the -00 instance keeps its own) — the signature itself names no
+instance, chain or log. **Why:** this 1:1 binding is what authority
+resolution and permissionless per-forest publishing key off — and what
+blocks logId reuse across forests.
 [ADR-0078](../adr/adr-0078-sec-root-log-id-derived-from-instance-address.md)
 · [log-authority-and-grants.md](../spec/log-authority-and-grants.md) §1 and §1.1
 · [checkpoints-and-receipts.md](../spec/checkpoints-and-receipts.md) §1.3

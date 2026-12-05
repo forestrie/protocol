@@ -1965,7 +1965,7 @@
         "result": "reject",
         "reason": "grant_payload_mismatch"
       },
-      "note": "a grant whose inner preimage is byte for byte the data-hash input of accept/statement-colliding-with-a-grant, so its entry-digest is that statement's and the statement's receipt is its receipt: logId (key 1) begins d2 84, and ownerLogId and the other fields are the grant's. The owner's signature over the payload is valid, so only the zero high half rule (ADR-0076, amending ADR-0072 D3) refuses it; without that rule, a statement's receipt proves a grant"
+      "note": "a grant whose inner preimage is byte for byte the data-hash input of accept/statement-colliding-with-a-grant, so its entry-digest is that statement's and the statement's receipt is its receipt: logId (key 1) begins d2 84, and ownerLogId, the flags and the bounds are the grant's; grantData is the statement's signature item. The owner's signature over the payload is valid, so only the zero high half rule (ADR-0076, amending ADR-0072 D3) refuses it; without that rule, a statement's receipt proves a grant"
     }
   ]
 }

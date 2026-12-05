@@ -653,8 +653,8 @@ def fixture():
 
     # A statement whose data-hash input (D2) is a grant's inner preimage (D3): its payload puts the zero
     # high 24 bytes of the widened flags at preimage bytes 32 to 55, then the grant's flags, bounds and
-    # ownerLogId (high half zero), so the grant read from that input differs from a valid one only in key 1,
-    # which begins d2 84. The two share an entry-digest, so one leaf and one receipt.
+    # ownerLogId (high half zero), so the grant read from that input differs from a valid one in key 1,
+    # which begins d2 84, and in key 6, which is the statement's signature item. The two share an entry-digest, so one leaf and one receipt.
     colliding_protected = enc({1: cv.ES256_ALG, 4: SIGNER.kid})
     at = len(TAG18 + b"\x84" + enc(colliding_protected) + b"\xa0") + 2  # the payload's head is 2 bytes
     colliding_payload = (b"\x00" * (32 - at) + b"\x00" * 24 + flags8 + cv.u64_be(GRANT["max_height"])
@@ -836,8 +836,8 @@ def fixture():
          reject("grant_payload_mismatch"),
          "a grant whose inner preimage is byte for byte the data-hash input of "
          "accept/statement-colliding-with-a-grant, so its entry-digest is that statement's and the statement's "
-         "receipt is its receipt: logId (key 1) begins d2 84, and ownerLogId and the other fields are the "
-         "grant's. The owner's signature over the payload is valid, so only the zero high half rule (ADR-0076, "
+         "receipt is its receipt: logId (key 1) begins d2 84, and ownerLogId, the flags and the bounds are the "
+         "grant's; grantData is the statement's signature item. The owner's signature over the payload is valid, so only the zero high half rule (ADR-0076, "
          "amending ADR-0072 D3) refuses it; without that rule, a statement's receipt proves a grant"),
     ]
 
